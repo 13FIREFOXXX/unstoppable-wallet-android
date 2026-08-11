@@ -1,84 +1,100 @@
 package io.horizontalsystems.bankwallet.modules.managewallets
 
-import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.core.Clearable
+import io.horizontalsystems.bankwallet.core.ViewModelUiState
+import io.horizontalsystems.bankwallet.core.alternativeImageUrl
+import io.horizontalsystems.bankwallet.core.badge
 import io.horizontalsystems.bankwallet.core.iconPlaceholder
-import io.horizontalsystems.bankwallet.core.iconUrl
-import io.horizontalsystems.bankwallet.core.subscribeIO
-import io.horizontalsystems.bankwallet.entities.label
-import io.horizontalsystems.bankwallet.entities.supportedPlatforms
-import io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsService.ItemState.Supported
-import io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsService.ItemState.Unsupported
+import io.horizontalsystems.bankwallet.core.imageUrl
+import io.horizontalsystems.bankwallet.core.providers.Translator
+import io.horizontalsystems.bankwallet.core.supported
+import io.horizontalsystems.bankwallet.core.title
 import io.horizontalsystems.bankwallet.modules.market.ImageSource
-import io.horizontalsystems.bankwallet.modules.restore.restoreblockchains.CoinViewItem
-import io.horizontalsystems.bankwallet.modules.restore.restoreblockchains.CoinViewItemState
-import io.horizontalsystems.marketkit.models.FullCoin
-import io.reactivex.disposables.CompositeDisposable
+import io.horizontalsystems.bankwallet.modules.restoreaccount.restoreblockchains.CoinViewItem
+import io.horizontalsystems.bankwallet.modules.tokenselect.SelectChainTab
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.Token
+import kotlinx.coroutines.launch
 
 class ManageWalletsViewModel(
     private val service: ManageWalletsService,
     private val clearables: List<Clearable>
-) : ViewModel() {
+) : ViewModelUiState<ManageWalletsViewModel.ManageWalletsUiState>() {
 
-    val viewItemsLiveData = MutableLiveData<List<CoinViewItem>>()
-    val disableCoinLiveData = MutableLiveData<String>()
+    private var coinItems: List<CoinViewItem<Token>> = listOf()
+    private var searchQuery = ""
+    private val allTab = SelectChainTab(title = Translator.getString(R.string.Market_All), null)
+    private var selectedChainTab: SelectChainTab = allTab
+    private var availableBlockchainTypes: List<BlockchainType>? = BlockchainType.supported
 
-    private var disposables = CompositeDisposable()
+    val addTokenEnabled: Boolean
+        get() = service.accountType?.canAddTokens ?: false
 
     init {
-        service.itemsObservable
-            .subscribeIO { sync(it) }
-            .let { disposables.add(it) }
+        viewModelScope.launch {
+            service.itemsFlow.collect {
+                sync(it)
+            }
+        }
+    }
 
-        service.cancelEnableCoinObservable
-            .subscribeIO { disableCoinLiveData.postValue(it.uid) }
-            .let { disposables.add(it) }
+    override fun createState() = ManageWalletsUiState(
+        items = coinItems,
+        searchQuery = searchQuery,
+        selectedTab = selectedChainTab,
+        tabs = getTabs()
+    )
 
+    fun onTabSelected(tab: SelectChainTab) {
+        selectedChainTab = tab
         sync(service.items)
     }
 
+    private fun getTabs(): List<SelectChainTab> {
+        val currentAvailableBlockchainTypes = availableBlockchainTypes
+        if (currentAvailableBlockchainTypes.isNullOrEmpty() || currentAvailableBlockchainTypes.size == 1) {
+            return emptyList()
+        }
+
+        return listOf(allTab) + currentAvailableBlockchainTypes.map { blockchainType ->
+            SelectChainTab(
+                title = blockchainType.title,
+                blockchainType = blockchainType
+            )
+        }
+    }
+
     private fun sync(items: List<ManageWalletsService.Item>) {
-        val viewItems = items.map { viewItem(it) }
-        viewItemsLiveData.postValue(viewItems)
+        coinItems = items
+            .filter { it.token.blockchainType == selectedChainTab.blockchainType || selectedChainTab.blockchainType == null }
+            .map { viewItem(it) }
+        emitState()
     }
 
     private fun viewItem(
         item: ManageWalletsService.Item,
-    ): CoinViewItem {
-        val supportedPlatforms = item.fullCoin.supportedPlatforms
-        val label = supportedPlatforms.singleOrNull()?.coinType?.label
-        val state = when (item.state) {
-            is Supported -> CoinViewItemState.ToggleVisible(
-                item.state.enabled,
-                item.state.hasSettings
-            )
-            is Unsupported -> CoinViewItemState.ToggleHidden
-        }
-        return CoinViewItem(
-            item.fullCoin.coin.uid,
-            ImageSource.Remote(item.fullCoin.coin.iconUrl, item.fullCoin.iconPlaceholder),
-            item.fullCoin.coin.name,
-            item.fullCoin.coin.code,
-            state,
-            label,
-        )
+    ) = CoinViewItem(
+        item = item.token,
+        imageSource = ImageSource.Remote(
+            item.token.coin.imageUrl,
+            item.token.iconPlaceholder,
+            item.token.coin.alternativeImageUrl
+        ),
+        title = item.token.coin.code,
+        subtitle = item.token.coin.name,
+        enabled = item.enabled,
+        hasInfo = item.hasInfo,
+        label = item.token.badge
+    )
+
+    fun enable(token: Token) {
+        service.enable(token)
     }
 
-    fun enable(fullCoin: FullCoin) {
-        service.enable(fullCoin)
-    }
-
-    fun enable(uid: String) {
-        service.enable(uid)
-    }
-
-    fun disable(uid: String) {
-        service.disable(uid)
-    }
-
-    fun onClickSettings(uid: String) {
-        service.configure(uid)
+    fun disable(token: Token) {
+        service.disable(token)
     }
 
     fun updateFilter(filter: String) {
@@ -87,7 +103,12 @@ class ManageWalletsViewModel(
 
     override fun onCleared() {
         clearables.forEach(Clearable::clear)
-        disposables.clear()
     }
 
+    data class ManageWalletsUiState(
+        val items: List<CoinViewItem<Token>>,
+        val searchQuery: String,
+        val selectedTab: SelectChainTab,
+        val tabs: List<SelectChainTab>,
+    )
 }

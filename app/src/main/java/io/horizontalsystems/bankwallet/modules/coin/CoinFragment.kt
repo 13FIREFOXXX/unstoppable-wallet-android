@@ -1,244 +1,191 @@
 package io.horizontalsystems.bankwallet.modules.coin
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.os.Parcelable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.core.os.bundleOf
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.viewModels
-import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavController
 import androidx.navigation.navGraphViewModels
-import androidx.viewpager2.adapter.FragmentStateAdapter
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.databinding.FragmentCoinBinding
-import io.horizontalsystems.bankwallet.modules.coin.coinmarkets.CoinMarketsFragment
-import io.horizontalsystems.bankwallet.modules.coin.details.CoinDetailsFragment
-import io.horizontalsystems.bankwallet.modules.coin.overview.CoinOverviewFragment
-import io.horizontalsystems.bankwallet.modules.coin.tweets.CoinTweetsFragment
-import io.horizontalsystems.bankwallet.modules.enablecoin.coinplatforms.CoinPlatformsViewModel
-import io.horizontalsystems.bankwallet.modules.enablecoin.coinsettings.CoinSettingsViewModel
-import io.horizontalsystems.bankwallet.modules.enablecoin.restoresettings.RestoreSettingsViewModel
-import io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsModule
-import io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsViewModel
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.core.stats.statTab
+import io.horizontalsystems.bankwallet.modules.coin.analytics.CoinAnalyticsScreen
+import io.horizontalsystems.bankwallet.modules.coin.coinmarkets.CoinMarketsScreen
+import io.horizontalsystems.bankwallet.modules.coin.overview.ui.CoinOverviewScreen
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.components.ScrollableTabs
-import io.horizontalsystems.bankwallet.ui.compose.components.TabItem
-import io.horizontalsystems.bankwallet.ui.extensions.BottomSheetSelectorMultipleDialog
-import io.horizontalsystems.bankwallet.ui.extensions.ZcashBirthdayHeightDialog
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
+import io.horizontalsystems.bankwallet.ui.compose.components.ListEmptyView
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabItem
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabsTop
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabsTopType
 import io.horizontalsystems.core.helpers.HudHelper
+import kotlinx.coroutines.launch
+import kotlinx.parcelize.Parcelize
 
-class CoinFragment : BaseFragment() {
-    private val viewModel by navGraphViewModels<CoinViewModel>(R.id.coinFragment) {
-        CoinModule.Factory(requireArguments().getString(COIN_UID_KEY)!!)
-    }
+class CoinFragment : BaseComposeFragment() {
 
-    private val vmFactory by lazy { ManageWalletsModule.Factory() }
-    private val manageWalletsViewModel by viewModels<ManageWalletsViewModel> { vmFactory }
-    private val coinSettingsViewModel by viewModels<CoinSettingsViewModel> { vmFactory }
-    private val restoreSettingsViewModel by viewModels<RestoreSettingsViewModel> { vmFactory }
-    private val coinPlatformsViewModel by viewModels<CoinPlatformsViewModel> { vmFactory }
-
-    private var _binding: FragmentCoinBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentCoinBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        binding.viewPager.adapter =
-            CoinTabsAdapter(childFragmentManager, viewLifecycleOwner.lifecycle)
-        binding.viewPager.isUserInputEnabled = false
-
-        viewModel.selectedTab.observe(viewLifecycleOwner) { selectedTab ->
-            binding.viewPager.setCurrentItem(viewModel.tabs.indexOf(selectedTab), false)
-        }
-
-        binding.tabsCompose.setContent {
-            ComposeAppTheme {
-                Column {
-                    val selectedTab by viewModel.selectedTab.observeAsState()
-                    val tabItems = viewModel.tabs.map {
-                        TabItem(stringResource(id = it.titleResId), it == selectedTab, it)
-                    }
-
-                    ScrollableTabs(tabItems, onClick = {
-                        viewModel.onSelect(it)
-                    })
-                }
-            }
-        }
-
-        viewModel.titleLiveData.observe(viewLifecycleOwner) {
-            binding.toolbar.title = it
-        }
-
-        viewModel.isFavoriteLiveData.observe(viewLifecycleOwner) { isFavorite ->
-            binding.toolbar.menu.findItem(R.id.menuFavorite).isVisible = !isFavorite
-            binding.toolbar.menu.findItem(R.id.menuUnfavorite).isVisible = isFavorite
-        }
-
-        viewModel.coinStateLiveData.observe(viewLifecycleOwner) { coinState ->
-            val menuAddToWallet: Boolean
-            val menuInWallet: Boolean
-            when (coinState) {
-                null,
-                CoinState.Unsupported,
-                CoinState.NoActiveAccount,
-                CoinState.WatchAccount -> {
-                    menuAddToWallet = false
-                    menuInWallet = false
-                }
-                CoinState.AddedToWallet,
-                CoinState.InWallet -> {
-                    menuAddToWallet = false
-                    menuInWallet = true
-                }
-                CoinState.NotInWallet -> {
-                    menuAddToWallet = true
-                    menuInWallet = false
-                }
-            }
-
-            binding.toolbar.menu.findItem(R.id.menuAddToWallet).isVisible = menuAddToWallet
-            binding.toolbar.menu.findItem(R.id.menuInWallet).isVisible = menuInWallet
-        }
-
-        viewModel.warningMessageLiveEvent.observe(viewLifecycleOwner) {
-            HudHelper.showInProcessMessage(requireView(), it, showProgressBar = false)
-        }
-
-        viewModel.successMessageLiveEvent.observe(viewLifecycleOwner) {
-            HudHelper.showSuccessMessage(requireView(), it)
-        }
-
-        binding.toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
-        }
-        binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.menuFavorite -> {
-                    viewModel.onFavoriteClick()
-                    true
-                }
-                R.id.menuAddToWallet -> {
-                    manageWalletsViewModel.enable(viewModel.fullCoin)
-                    true
-                }
-                R.id.menuInWallet -> {
-                    viewModel.onClickInWallet()
-                    true
-                }
-                R.id.menuUnfavorite -> {
-                    viewModel.onUnfavoriteClick()
-                    true
-                }
-                else -> false
-            }
-        }
-
-        binding.tabsCompose.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-        )
-
-        observe()
-    }
-
-    private fun observe() {
-        coinSettingsViewModel.openBottomSelectorLiveEvent.observe(viewLifecycleOwner) { config ->
-            hideKeyboard()
-            showBottomSelectorDialog(
-                config,
-                onSelect = { indexes -> coinSettingsViewModel.onSelect(indexes) },
-                onCancel = { coinSettingsViewModel.onCancelSelect() }
-            )
-        }
-
-        restoreSettingsViewModel.openBirthdayAlertSignal.observe(viewLifecycleOwner) {
-            val zcashBirhdayHeightDialog = ZcashBirthdayHeightDialog()
-            zcashBirhdayHeightDialog.onEnter = {
-                restoreSettingsViewModel.onEnter(it)
-            }
-            zcashBirhdayHeightDialog.onCancel = {
-                restoreSettingsViewModel.onCancelEnterBirthdayHeight()
-            }
-
-            zcashBirhdayHeightDialog.show(
-                requireActivity().supportFragmentManager,
-                "ZcashBirthdayHeightDialog"
-            )
-        }
-
-        coinPlatformsViewModel.openPlatformsSelectorEvent.observe(viewLifecycleOwner) { config ->
-            showBottomSelectorDialog(
-                config,
-                onSelect = { indexes -> coinPlatformsViewModel.onSelect(indexes) },
-                onCancel = { coinPlatformsViewModel.onCancelSelect() }
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            CoinScreen(
+                input.coinUid,
+                coinViewModel(input.coinUid),
+                navController,
+                childFragmentManager
             )
         }
     }
 
-    private fun showBottomSelectorDialog(
-        config: BottomSheetSelectorMultipleDialog.Config,
-        onSelect: (indexes: List<Int>) -> Unit,
-        onCancel: () -> Unit
-    ) {
-        BottomSheetSelectorMultipleDialog.show(
-            fragmentManager = childFragmentManager,
-            title = config.title,
-            subtitle = config.subtitle,
-            icon = config.icon,
-            items = config.viewItems,
-            selected = config.selectedIndexes,
-            notifyUnchanged = true,
-            onItemSelected = { onSelect(it) },
-            onCancelled = { onCancel() },
-            warning = config.description
-        )
+    private fun coinViewModel(coinUid: String): CoinViewModel? = try {
+        val viewModel by navGraphViewModels<CoinViewModel>(R.id.coinFragment) {
+            CoinModule.Factory(coinUid)
+        }
+        viewModel
+    } catch (e: Exception) {
+        null
     }
 
+    @Parcelize
+    data class Input(val coinUid: String) : Parcelable
+}
 
-    companion object {
-        private const val COIN_UID_KEY = "coin_uid_key"
-
-        fun prepareParams(coinUid: String) = bundleOf(COIN_UID_KEY to coinUid)
+@Composable
+fun CoinScreen(
+    coinUid: String,
+    coinViewModel: CoinViewModel?,
+    navController: NavController,
+    fragmentManager: FragmentManager
+) {
+    if (coinViewModel != null) {
+        CoinTabs(coinViewModel, navController, fragmentManager)
+    } else {
+        CoinNotFound(coinUid, navController)
     }
 }
 
-class CoinTabsAdapter(fm: FragmentManager, lifecycle: Lifecycle) :
-    FragmentStateAdapter(fm, lifecycle) {
+@Composable
+fun CoinTabs(
+    viewModel: CoinViewModel,
+    navController: NavController,
+    fragmentManager: FragmentManager
+) {
+    val tabs = viewModel.tabs
+    val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
+    val coroutineScope = rememberCoroutineScope()
+    val view = LocalView.current
 
-    override fun getItemCount() = 4
+    HSScaffold(
+        title = viewModel.fullCoin.coin.code,
+        onBack = navController::popBackStack,
+        menuItems = buildList {
+            if (viewModel.isWatchlistEnabled) {
+                if (viewModel.isFavorite) {
+                    add(
+                        MenuItem(
+                            title = TranslatableString.ResString(R.string.CoinPage_Unfavorite),
+                            icon = R.drawable.ic_heart_filled_24,
+                            tint = ComposeAppTheme.colors.jacob,
+                            onClick = {
+                                viewModel.onUnfavoriteClick()
 
-    override fun createFragment(position: Int): Fragment {
-        return when (position) {
-            0 -> CoinOverviewFragment()
-            1 -> CoinMarketsFragment()
-            2 -> CoinDetailsFragment()
-            3 -> CoinTweetsFragment()
-            else -> throw IllegalStateException()
+                                stat(
+                                    page = StatPage.CoinPage,
+                                    event = StatEvent.RemoveFromWatchlist(viewModel.fullCoin.coin.uid)
+                                )
+                            }
+                        )
+                    )
+                } else {
+                    add(
+                        MenuItem(
+                            title = TranslatableString.ResString(R.string.CoinPage_Favorite),
+                            icon = R.drawable.ic_heart_24,
+                            tint = ComposeAppTheme.colors.grey,
+                            onClick = {
+                                viewModel.onFavoriteClick()
+
+                                stat(
+                                    page = StatPage.CoinPage,
+                                    event = StatEvent.AddToWatchlist(viewModel.fullCoin.coin.uid)
+                                )
+                            }
+                        )
+                    )
+                }
+            }
         }
+    ) {
+        Column(
+            modifier = Modifier.navigationBarsPadding()
+        ) {
+            val selectedTab = tabs[pagerState.currentPage]
+            val tabItems = tabs.map {
+                TabItem(stringResource(id = it.titleResId), it == selectedTab, it)
+            }
+            TabsTop(TabsTopType.Fitted, tabItems) { tab ->
+                coroutineScope.launch {
+                    pagerState.scrollToPage(tab.ordinal)
+
+                    stat(page = StatPage.CoinPage, event = StatEvent.SwitchTab(tab.statTab))
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = false
+            ) { page ->
+                when (tabs[page]) {
+                    CoinModule.Tab.Overview -> {
+                        CoinOverviewScreen(
+                            fullCoin = viewModel.fullCoin,
+                            navController = navController
+                        )
+                    }
+
+                    CoinModule.Tab.Market -> {
+                        CoinMarketsScreen(fullCoin = viewModel.fullCoin)
+                    }
+
+                    CoinModule.Tab.Details -> {
+                        CoinAnalyticsScreen(
+                            fullCoin = viewModel.fullCoin,
+                            navController = navController,
+                            fragmentManager = fragmentManager
+                        )
+                    }
+                }
+            }
+
+            viewModel.successMessage?.let {
+                HudHelper.showSuccessMessage(view, it)
+
+                viewModel.onSuccessMessageShown()
+            }
+        }
+    }
+}
+
+@Composable
+fun CoinNotFound(coinUid: String, navController: NavController) {
+    HSScaffold(
+        title = coinUid,
+        onBack = navController::popBackStack,
+    ) {
+        ListEmptyView(
+            text = stringResource(R.string.CoinPage_CoinNotFound, coinUid),
+            icon = R.drawable.ic_not_available
+        )
     }
 }

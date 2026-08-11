@@ -1,32 +1,29 @@
 package io.horizontalsystems.bankwallet.core.providers
 
-import io.horizontalsystems.bankwallet.core.FeeRatePriority
-import io.horizontalsystems.bankwallet.core.ICustomRangedFeeProvider
 import io.horizontalsystems.bankwallet.core.IFeeRateProvider
 import io.horizontalsystems.feeratekit.FeeRateKit
 import io.horizontalsystems.feeratekit.model.FeeProviderConfig
+import io.horizontalsystems.feeratekit.providers.MempoolSpaceProvider
 import io.reactivex.Single
+import kotlinx.coroutines.rx2.await
 import java.math.BigInteger
-import kotlin.math.ceil
 
 class FeeRateProvider(appConfig: AppConfigProvider) {
 
     private val feeRateKit: FeeRateKit by lazy {
-        FeeRateKit(FeeProviderConfig(
-                ethEvmUrl = FeeProviderConfig.infuraUrl(appConfig.infuraProjectId),
-                ethEvmAuth = appConfig.infuraProjectSecret,
+        FeeRateKit(
+            FeeProviderConfig(
+                ethEvmUrl = appConfig.blocksDecodedEthereumRpc,
+                ethEvmAuth = null,
                 bscEvmUrl = FeeProviderConfig.defaultBscEvmUrl(),
-                btcCoreRpcUrl = appConfig.btcCoreRpcUrl
+                mempoolSpaceUrl = appConfig.mempoolSpaceUrl,
+                blockCypherUrl = appConfig.blockCypherUrl
             )
         )
     }
 
-    fun bitcoinFeeRate(blockCount: Int): Single<BigInteger> {
-        return feeRateKit.bitcoin(blockCount)
-    }
-
-    fun binanceSmartChainGasPrice(): Single<BigInteger> {
-        return feeRateKit.binanceSmartChain()
+    fun bitcoinFeeRate(): Single<MempoolSpaceProvider.RecommendedFees> {
+        return feeRateKit.bitcoin()
     }
 
     fun litecoinFeeRate(): Single<BigInteger> {
@@ -37,10 +34,6 @@ class FeeRateProvider(appConfig: AppConfigProvider) {
         return feeRateKit.bitcoinCash()
     }
 
-    fun ethereumGasPrice(): Single<BigInteger> {
-        return feeRateKit.ethereum()
-    }
-
     fun dashFeeRate(): Single<BigInteger> {
         return feeRateKit.dash()
     }
@@ -48,48 +41,41 @@ class FeeRateProvider(appConfig: AppConfigProvider) {
 }
 
 class BitcoinFeeRateProvider(private val feeRateProvider: FeeRateProvider) : IFeeRateProvider {
+    override val feeRateChangeable = true
 
-    private val lowPriorityBlockCount = 40
-    private val mediumPriorityBlockCount = 8
-    private val highPriorityBlockCount = 2
-
-    override val feeRatePriorityList: List<FeeRatePriority> = listOf(
-            FeeRatePriority.LOW,
-            FeeRatePriority.RECOMMENDED,
-            FeeRatePriority.HIGH,
-            FeeRatePriority.Custom(1, LongRange(1, 200))
-    )
-
-    override val recommendedFeeRate: Single<BigInteger> = feeRateProvider.bitcoinFeeRate(mediumPriorityBlockCount)
-
-    override var defaultFeeRatePriority: FeeRatePriority = FeeRatePriority.RECOMMENDED
-
-    override fun feeRate(feeRatePriority: FeeRatePriority): Single<BigInteger> {
-        return when (feeRatePriority) {
-            FeeRatePriority.LOW -> feeRateProvider.bitcoinFeeRate(lowPriorityBlockCount)
-            FeeRatePriority.HIGH -> feeRateProvider.bitcoinFeeRate(highPriorityBlockCount)
-            FeeRatePriority.RECOMMENDED -> feeRateProvider.bitcoinFeeRate(mediumPriorityBlockCount)
-            is FeeRatePriority.Custom -> Single.just(feeRatePriority.value.toBigInteger())
-        }
+    override suspend fun getFeeRates(): FeeRates {
+        val bitcoinFeeRate = feeRateProvider.bitcoinFeeRate().await()
+        return FeeRates(bitcoinFeeRate.halfHourFee, bitcoinFeeRate.minimumFee)
     }
 }
 
-class LitecoinFeeRateProvider(feeRateProvider: FeeRateProvider) : IFeeRateProvider {
-    override val feeRatePriorityList: List<FeeRatePriority> = listOf()
-    override val recommendedFeeRate: Single<BigInteger> = feeRateProvider.litecoinFeeRate()
+class LitecoinFeeRateProvider(private val feeRateProvider: FeeRateProvider) : IFeeRateProvider {
+    override suspend fun getFeeRates(): FeeRates {
+        return FeeRates(2)
+    }
 }
 
-class BitcoinCashFeeRateProvider(feeRateProvider: FeeRateProvider) : IFeeRateProvider {
-    override val feeRatePriorityList: List<FeeRatePriority> = listOf()
-    override val recommendedFeeRate: Single<BigInteger> = feeRateProvider.bitcoinCashFeeRate()
+class BitcoinCashFeeRateProvider(private val feeRateProvider: FeeRateProvider) : IFeeRateProvider {
+    override suspend fun getFeeRates(): FeeRates {
+        val feeRate = feeRateProvider.bitcoinCashFeeRate().await()
+        return FeeRates(feeRate.toInt())
+    }
 }
 
-class DashFeeRateProvider(feeRateProvider: FeeRateProvider) : IFeeRateProvider {
-    override val feeRatePriorityList: List<FeeRatePriority> = listOf()
-    override val recommendedFeeRate: Single<BigInteger> = feeRateProvider.dashFeeRate()
+class DashFeeRateProvider(private val feeRateProvider: FeeRateProvider) : IFeeRateProvider {
+    override suspend fun getFeeRates(): FeeRates {
+        val feeRate = feeRateProvider.dashFeeRate().await()
+        return FeeRates(feeRate.toInt())
+    }
 }
 
-private fun getAdjustedGasPrice(recommendedGasPrice: Long, multiply: Double?): BigInteger {
-    val adjustedGasPrice = recommendedGasPrice.toDouble() * (multiply ?: 1.0)
-    return ceil(adjustedGasPrice).toBigDecimal().toBigInteger()
+class ECashFeeRateProvider : IFeeRateProvider {
+    override suspend fun getFeeRates(): FeeRates {
+        return FeeRates(2)
+    }
 }
+
+data class FeeRates(
+    val recommended: Int,
+    val minimum: Int = 0,
+)

@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import androidx.constraintlayout.widget.ConstraintLayout
-import io.horizontalsystems.chartview.Indicator.Candle
 import io.horizontalsystems.chartview.databinding.ViewChartMinimalBinding
 import io.horizontalsystems.chartview.models.ChartConfig
 
@@ -19,12 +18,11 @@ class ChartMinimal @JvmOverloads constructor(
     private val config = ChartConfig(context, attrs)
 
     private val mainCurve = ChartCurve2(config)
-    private val mainGradient = ChartGradient()
 
     fun setData(data: ChartData) {
         config.setTrendColor(data)
 
-        val candleValues = data.valuesByTimestamp(Candle)
+        val candleValues = data.valuesByTimestamp()
         val minCandleValue = candleValues.values.minOrNull() ?: 0f
         val maxCandleValue = candleValues.values.maxOrNull() ?: 0f
 
@@ -38,7 +36,8 @@ class ChartMinimal @JvmOverloads constructor(
             binding.chartMain.shape.right,
             binding.chartMain.shape.bottom,
             0f,
-            config.curveMinimalVerticalOffset,
+            0f,
+            0f,
         )
         mainCurveAnimator.nextFrame(1f)
 
@@ -46,12 +45,8 @@ class ChartMinimal @JvmOverloads constructor(
         mainCurve.setCurveAnimator(mainCurveAnimator)
         mainCurve.setColor(config.curveColor)
 
-        mainGradient.setCurveAnimator(mainCurveAnimator)
-        mainGradient.setShape(binding.chartMain.shape)
-        mainGradient.setShader(config.curveGradient)
-
         binding.chartMain.clear()
-        binding.chartMain.add(mainCurve, mainGradient)
+        binding.chartMain.add(mainCurve)
 
         binding.chartMain.invalidate()
     }

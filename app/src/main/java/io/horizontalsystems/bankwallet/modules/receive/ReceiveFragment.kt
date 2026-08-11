@@ -1,188 +1,141 @@
 package io.horizontalsystems.bankwallet.modules.receive
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.foundation.layout.*
+import android.os.Parcelable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.Icon
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ShareCompat
-import androidx.core.view.isVisible
-import androidx.fragment.app.viewModels
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.core.iconPlaceholder
-import io.horizontalsystems.bankwallet.core.iconUrl
-import io.horizontalsystems.bankwallet.databinding.FragmentReceiveBinding
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.slideFromRight
 import io.horizontalsystems.bankwallet.entities.Wallet
+import io.horizontalsystems.bankwallet.modules.receive.monero.ReceiveMoneroScreen
+import io.horizontalsystems.bankwallet.modules.receive.ui.ReceiveAddressScreen
+import io.horizontalsystems.bankwallet.modules.receive.ui.UsedAddressesParams
+import io.horizontalsystems.bankwallet.modules.receive.viewmodels.ReceiveAddressViewModel
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.TranslatableString.ResString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
-import io.horizontalsystems.bankwallet.ui.helpers.TextHelper
-import io.horizontalsystems.core.findNavController
-import io.horizontalsystems.core.helpers.HudHelper
-import io.horizontalsystems.marketkit.models.FullCoin
+import io.horizontalsystems.bankwallet.ui.compose.components.HsDivider
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_grey
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.TokenType
+import kotlinx.parcelize.Parcelize
 
-class ReceiveFragment : BaseFragment() {
+class ReceiveFragment : BaseComposeFragment() {
 
-    private var _binding: FragmentReceiveBinding? = null
-    private val binding get() = _binding!!
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) {
+            val wallet = it.wallet
+            val token = wallet.token
+            when (token.blockchainType) {
+                BlockchainType.Stellar -> {
+                    if (token.type is TokenType.Asset) {
+                        ReceiveStellarAssetScreen(navController, wallet, it.receiveEntryPointDestId)
+                    } else if (token.type == TokenType.Native) {
+                        ReceiveScreen(navController, wallet, it.receiveEntryPointDestId, it.isTransparentAddress)
+                    }
+                }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentReceiveBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        if (savedInstanceState != null) {
-            //close fragment in case it's restoring
-            findNavController().popBackStack()
-        }
-
-        try {
-            val wallet = arguments?.getParcelable<Wallet>(WALLET_KEY)
-                ?: run { findNavController().popBackStack(); return }
-            val viewModel by viewModels<ReceiveViewModel> { ReceiveModule.Factory(wallet) }
-
-            setToolbar(wallet.platformCoin.fullCoin)
-
-            binding.receiveAddressView.text = viewModel.receiveAddress
-            binding.receiveAddressView.setOnClickListener {
-                copyAddress(viewModel.receiveAddress)
-            }
-
-            binding.imgQrCode.setImageBitmap(TextHelper.getQrCodeBitmap(viewModel.receiveAddress))
-            binding.testnetLabel.isVisible = viewModel.testNet
-
-            val addressType = if (viewModel.testNet) "Testnet" else viewModel.addressType
-
-            binding.receiverHint.text = when {
-                addressType != null -> getString(R.string.Deposit_Your_Address) + " ($addressType)"
-                else -> getString(R.string.Deposit_Your_Address)
-            }
-
-            val hintColor = if (viewModel.testNet) R.color.lucian else R.color.grey
-            binding.receiverHint.setTextColor(view.context.getColor(hintColor))
-
-            binding.buttonCloseCompose.setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-
-            binding.btnsCopyShareCompose.setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-
-            setCloseButton()
-
-            setCopyShareButtons(viewModel)
-        } catch (t: Throwable) {
-            HudHelper.showErrorMessage(this.requireView(), t.message ?: t.javaClass.simpleName)
-            findNavController().popBackStack()
-        }
-
-    }
-
-    private fun setToolbar(fullCoin: FullCoin) {
-        binding.toolbarCompose.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-        )
-
-        binding.toolbarCompose.setContent {
-            ComposeAppTheme {
-                AppBar(
-                    title = ResString(R.string.Deposit_Title, fullCoin.coin.code),
-                    navigationIcon = {
-                        CoinImage(
-                            iconUrl = fullCoin.coin.iconUrl,
-                            placeholder = fullCoin.iconPlaceholder,
-                            modifier = Modifier.padding(horizontal = 16.dp).size(24.dp)
-                        )
-                    },
-                    menuItems = listOf(
-                        MenuItem(
-                            title = ResString(R.string.Button_Close),
-                            icon = R.drawable.ic_close,
-                            onClick = {
-                                findNavController().popBackStack()
-                            }
-                        )
-                    )
-                )
-            }
-        }
-    }
-
-    private fun setCopyShareButtons(viewModel: ReceiveViewModel) {
-        binding.btnsCopyShareCompose.setContent {
-            ComposeAppTheme {
-                Row(
-                    modifier = Modifier.width(IntrinsicSize.Max)
-                        .padding(top = 23.dp, bottom = 23.dp),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    ButtonSecondaryDefault(
-                        modifier = Modifier.padding(end = 6.dp),
-                        title = getString(R.string.Alert_Copy),
-                        onClick = {
-                            copyAddress(viewModel.receiveAddress)
-                        }
-                    )
-                    ButtonSecondaryDefault(
-                        modifier = Modifier.padding(start = 6.dp),
-                        title = getString(R.string.Deposit_Share),
-                        onClick = {
-                            context?.let {
-                                ShareCompat.IntentBuilder(it)
-                                    .setType("text/plain")
-                                    .setText(viewModel.receiveAddress)
-                                    .startChooser()
-                            }
-                        }
-                    )
+                BlockchainType.Monero -> {
+                    ReceiveMoneroScreen(navController, wallet, it.receiveEntryPointDestId)
+                }
+//        BlockchainType.ArbitrumOne -> TODO()
+//        BlockchainType.Avalanche -> TODO()
+//        BlockchainType.Base -> TODO()
+//        BlockchainType.BinanceSmartChain -> TODO()
+//        BlockchainType.Bitcoin -> TODO()
+//        BlockchainType.BitcoinCash -> TODO()
+//        BlockchainType.Dash -> TODO()
+//        BlockchainType.ECash -> TODO()
+//        BlockchainType.Ethereum -> TODO()
+//        BlockchainType.Fantom -> TODO()
+//        BlockchainType.Gnosis -> TODO()
+//        BlockchainType.Litecoin -> TODO()
+//        BlockchainType.Optimism -> TODO()
+//        BlockchainType.Polygon -> TODO()
+//        BlockchainType.Solana -> TODO()
+//        BlockchainType.Ton -> TODO()
+//        BlockchainType.Tron -> TODO()
+//        is BlockchainType.Unsupported -> TODO()
+//        BlockchainType.Zcash -> TODO()
+//        BlockchainType.ZkSync -> TODO()
+                else -> {
+                    ReceiveScreen(navController, wallet, it.receiveEntryPointDestId, it.isTransparentAddress)
                 }
             }
         }
     }
 
-    private fun setCloseButton() {
-        binding.buttonCloseCompose.setContent {
-            ComposeAppTheme {
-                ButtonPrimaryYellow(
-                    modifier = Modifier.padding(
-                        start = 24.dp,
-                        top = 24.dp,
-                        end = 24.dp,
-                        bottom = 44.dp
-                    ),
-                    title = getString(R.string.Button_Close),
+    @Parcelize
+    data class Input(
+        val wallet: Wallet,
+        val receiveEntryPointDestId: Int = 0,
+        val isTransparentAddress: Boolean = false
+    ) : Parcelable
+
+}
+
+@Composable
+fun ReceiveScreen(
+    navController: NavController,
+    wallet: Wallet,
+    receiveEntryPointDestId: Int,
+    isTransparentAddress: Boolean,
+) {
+    val addressViewModel =
+        viewModel<ReceiveAddressViewModel>(factory = ReceiveModule.Factory(wallet, isTransparentAddress))
+
+    val uiState = addressViewModel.uiState
+    ReceiveAddressScreen(
+        title = stringResource(R.string.Deposit_Title, wallet.coin.code),
+        uiState = uiState,
+        setAmount = { amount -> addressViewModel.setAmount(amount) },
+        onErrorClick = { addressViewModel.onErrorClick() },
+        slot1 = {
+            if (uiState.usedAddresses.isNotEmpty()) {
+                HsDivider(modifier = Modifier.fillMaxWidth())
+                RowUniversal(
+                    modifier = Modifier.height(52.dp),
                     onClick = {
-                        findNavController().popBackStack()
+                        navController.slideFromRight(
+                            R.id.btcUsedAddressesFragment,
+                            UsedAddressesParams(
+                                wallet.coin.name,
+                                uiState.usedAddresses,
+                                uiState.usedChangeAddresses
+                            )
+                        )
                     }
-                )
+                ) {
+                    subhead2_grey(
+                        modifier = Modifier
+                            .padding(start = 16.dp)
+                            .weight(1f),
+                        text = stringResource(R.string.Balance_Receive_UsedAddresses),
+                    )
+
+                    Icon(
+                        modifier = Modifier.padding(end = 16.dp),
+                        painter = painterResource(id = R.drawable.ic_arrow_right),
+                        contentDescription = null,
+                        tint = ComposeAppTheme.colors.grey
+                    )
+                }
             }
+        },
+        onBackPress = { navController.popBackStack() },
+        closeModule = if (receiveEntryPointDestId == 0) {
+            null
+        } else {
+            { navController.popBackStack(receiveEntryPointDestId, true) }
         }
-    }
-
-    private fun copyAddress(address: String) {
-        TextHelper.copyText(address)
-        HudHelper.showSuccessMessage(requireView(), R.string.Hud_Text_Copied)
-    }
-
-    companion object {
-        const val WALLET_KEY = "wallet_key"
-    }
-
+    )
 }

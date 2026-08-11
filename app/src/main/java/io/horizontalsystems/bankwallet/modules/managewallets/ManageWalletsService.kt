@@ -1,119 +1,147 @@
 package io.horizontalsystems.bankwallet.modules.managewallets
 
-import io.horizontalsystems.bankwallet.core.*
+import io.horizontalsystems.bankwallet.core.Clearable
+import io.horizontalsystems.bankwallet.core.IWalletManager
+import io.horizontalsystems.bankwallet.core.eligibleTokens
+import io.horizontalsystems.bankwallet.core.isDefault
+import io.horizontalsystems.bankwallet.core.isNative
 import io.horizontalsystems.bankwallet.core.managers.RestoreSettings
-import io.horizontalsystems.bankwallet.entities.*
-import io.horizontalsystems.bankwallet.modules.enablecoin.EnableCoinService
-import io.horizontalsystems.marketkit.models.Coin
+import io.horizontalsystems.bankwallet.core.order
+import io.horizontalsystems.bankwallet.core.restoreSettingTypes
+import io.horizontalsystems.bankwallet.entities.Account
+import io.horizontalsystems.bankwallet.entities.AccountType
+import io.horizontalsystems.bankwallet.entities.Wallet
+import io.horizontalsystems.bankwallet.modules.enablecoin.restoresettings.RestoreSettingsService
+import io.horizontalsystems.bankwallet.modules.receive.FullCoinsProvider
+import io.horizontalsystems.marketkit.models.BlockchainType
 import io.horizontalsystems.marketkit.models.FullCoin
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.subjects.PublishSubject
+import io.horizontalsystems.marketkit.models.Token
+import io.horizontalsystems.marketkit.models.TokenType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
 
 class ManageWalletsService(
-    private val coinManager: ICoinManager,
     private val walletManager: IWalletManager,
-    accountManager: IAccountManager,
-    private val enableCoinService: EnableCoinService
+    private val restoreSettingsService: RestoreSettingsService,
+    private val fullCoinsProvider: FullCoinsProvider?,
+    private val account: Account?
 ) : Clearable {
 
-    val itemsObservable = PublishSubject.create<List<Item>>()
-    var items: List<Item> = listOf()
-        private set(value) {
-            field = value
-            itemsObservable.onNext(value)
-        }
+    private val _itemsFlow = MutableStateFlow<List<Item>>(listOf())
+    val itemsFlow
+        get() = _itemsFlow.asStateFlow()
 
-    val cancelEnableCoinObservable = PublishSubject.create<Coin>()
+    val accountType: AccountType?
+        get() = account?.type
 
-    private val account: Account = accountManager.activeAccount!!
-    private var wallets = setOf<Wallet>()
     private var fullCoins = listOf<FullCoin>()
+    var items = listOf<Item>()
+        private set
 
-    private val disposables = CompositeDisposable()
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
 
     private var filter: String = ""
 
     init {
-        walletManager.activeWalletsUpdatedObservable
-            .subscribeIO {
+        coroutineScope.launch {
+            walletManager.activeWalletsUpdatedObservable.asFlow().collect {
                 handleUpdated(it)
             }
-            .let {
-                disposables.add(it)
+        }
+        coroutineScope.launch {
+            restoreSettingsService.approveSettingsObservable.asFlow().collect {
+                enable(it.token, it.settings)
             }
-
-        enableCoinService.enableCoinObservable
-            .subscribeIO { (configuredPlatformCoins, settings) ->
-                handleEnableCoin(configuredPlatformCoins, settings)
-            }.let {
-                disposables.add(it)
-            }
-
-        enableCoinService.cancelEnableCoinObservable
-            .subscribeIO { fullCoin ->
-                handleCancelEnable(fullCoin)
-            }.let { disposables.add(it) }
-
+        }
 
         sync(walletManager.activeWallets)
         syncFullCoins()
-        sortFullCoins()
+        sortItems()
         syncState()
     }
 
-    private fun isEnabled(coin: Coin): Boolean {
-        return wallets.any { it.coin == coin }
+    private fun isEnabled(token: Token): Boolean {
+        return walletManager.activeWallets.any { it.token == token }
     }
 
     private fun sync(walletList: List<Wallet>) {
-        wallets = walletList.toSet()
+        fullCoinsProvider?.setActiveWallets(walletList)
     }
 
-    private fun fetchFullCoins(): MutableList<FullCoin> {
-        return if (filter.isBlank()) {
-            coinManager.featuredFullCoins(wallets.map { it.platformCoin }).toMutableList()
-        } else {
-            coinManager.fullCoins(filter, 20).toMutableList()
-        }
+    private fun fetchFullCoins(): List<FullCoin> {
+        return fullCoinsProvider?.getItems() ?: listOf()
     }
 
     private fun syncFullCoins() {
         fullCoins = fetchFullCoins()
     }
 
-    private fun sortFullCoins() {
-        fullCoins = fullCoins.sortedByFilter(filter) {
-            isEnabled(it.coin)
+    private fun sortItems() {
+        var comparator = compareByDescending<Item> {
+            it.enabled
         }
+
+        if (filter.isBlank()) {
+            comparator = comparator.thenBy {
+                it.token.blockchain.type.order
+            }
+        }
+
+        items = fullCoins
+            .map { getItemsForFullCoin(it) }
+            .flatten()
+            .sortedWith(comparator)
     }
 
-    private fun item(fullCoin: FullCoin): Item {
-        val itemState = if (fullCoin.supportedPlatforms.isEmpty()) {
-            ItemState.Unsupported
+    private fun getItemsForFullCoin(fullCoin: FullCoin): List<Item> {
+        val accountType = account?.type ?: return listOf()
+        val eligibleTokens = fullCoin.eligibleTokens(accountType)
+
+        val tokens = if (filter.isNotBlank()) {
+            eligibleTokens
+        } else if (
+            accountType !is AccountType.HdExtendedKey &&
+            (eligibleTokens.all { it.type is TokenType.Derived } || eligibleTokens.all { it.type is TokenType.AddressTyped })
+        ) {
+            eligibleTokens.filter { isEnabled(it) || it.type.isDefault }
         } else {
-            val enabled = isEnabled(fullCoin.coin)
-            ItemState.Supported(
-                enabled = enabled,
-                hasSettings = enabled && hasSettingsOrPlatforms(fullCoin)
-            )
+            eligibleTokens.filter { isEnabled(it) || it.type.isNative }
         }
 
-        return Item(fullCoin, itemState)
+        return tokens.map { getItemForToken(it) }
     }
 
-    private fun hasSettingsOrPlatforms(fullCoin: FullCoin): Boolean {
-        val supportedPlatforms = fullCoin.supportedPlatforms
+    private fun getItemForToken(token: Token): Item {
+        val enabled = isEnabled(token)
 
-        return if (supportedPlatforms.size == 1) {
-            val platform = supportedPlatforms[0]
-            platform.coinType.coinSettingTypes.isNotEmpty()
-        } else {
-            true
-        }
+        return Item(
+            token = token,
+            enabled = enabled,
+            hasInfo = hasInfo(token, enabled)
+        )
+    }
+
+    private fun hasInfo(token: Token, enabled: Boolean) = when (token.type) {
+        is TokenType.Native -> token.blockchainType in listOf(BlockchainType.Zcash, BlockchainType.Monero) && enabled
+        is TokenType.Derived,
+        is TokenType.AddressTyped,
+        is TokenType.Eip20,
+        is TokenType.Spl,
+        is TokenType.Jetton,
+        is TokenType.Asset -> true
+        else -> false
     }
 
     private fun syncState() {
-        items = fullCoins.map { item(it) }
+        _itemsFlow.update {
+            buildList { addAll(items) }
+        }
     }
 
     private fun handleUpdated(wallets: List<Wallet>) {
@@ -122,78 +150,72 @@ class ManageWalletsService(
         val newFullCons = fetchFullCoins()
         if (newFullCons.size > fullCoins.size) {
             fullCoins = newFullCons
-            sortFullCoins()
+            sortItems()
         }
 
         syncState()
     }
 
-    private fun handleEnableCoin(
-        configuredPlatformCoins: List<ConfiguredPlatformCoin>, restoreSettings: RestoreSettings
-    ) {
-        val coin = configuredPlatformCoins.firstOrNull()?.platformCoin?.coin ?: return
-
-        if (restoreSettings.isNotEmpty() && configuredPlatformCoins.size == 1) {
-            enableCoinService.save(restoreSettings, account, configuredPlatformCoins.first().platformCoin.coinType)
-        }
-
-        val existingWallets = wallets.filter { it.coin == coin }
-        val existingConfiguredPlatformCoins = existingWallets.map { it.configuredPlatformCoin }
-        val newConfiguredPlatformCoins = configuredPlatformCoins.minus(existingConfiguredPlatformCoins)
-
-        val removedWallets = existingWallets.filter { !configuredPlatformCoins.contains(it.configuredPlatformCoin) }
-        val newWallets = newConfiguredPlatformCoins.map { Wallet(it, account) }
-
-        if (newWallets.isNotEmpty() || removedWallets.isNotEmpty()) {
-            walletManager.handle(newWallets, removedWallets)
+    private fun updateSortedItems(token: Token, enable: Boolean) {
+        items = items.map { item ->
+            if (item.token == token) {
+                item.copy(
+                    enabled = enable,
+                    hasInfo = hasInfo(token, enable)
+                )
+            } else {
+                item
+            }
         }
     }
 
-    private fun handleCancelEnable(fullCoin: FullCoin) {
-        if (!isEnabled(fullCoin.coin)) {
-            cancelEnableCoinObservable.onNext(fullCoin.coin)
+    private fun enable(token: Token, restoreSettings: RestoreSettings) {
+        val account = this.account ?: return
+
+        if (restoreSettings.isNotEmpty()) {
+            restoreSettingsService.save(restoreSettings, account, token.blockchainType)
         }
+
+        walletManager.save(listOf(Wallet(token, account)))
+
+        updateSortedItems(token, true)
     }
 
     fun setFilter(filter: String) {
         this.filter = filter
+        fullCoinsProvider?.setQuery(filter)
 
         syncFullCoins()
-        sortFullCoins()
+        sortItems()
         syncState()
     }
 
-    fun enable(uid: String) {
-        val fullCoin = fullCoins.firstOrNull { it.coin.uid == uid } ?: return
-        enable(fullCoin)
+    fun enable(token: Token) {
+        val account = this.account ?: return
+
+        if (token.blockchainType.restoreSettingTypes.isNotEmpty()) {
+            restoreSettingsService.approveSettings(token, account)
+        } else {
+            enable(token, RestoreSettings())
+        }
     }
 
-    fun enable(fullCoin: FullCoin) {
-        enableCoinService.enable(fullCoin, account)
-    }
-
-    fun disable(uid: String) {
-        val walletsToDelete = wallets.filter { it.coin.uid == uid }
-        walletManager.delete(walletsToDelete)
-    }
-
-    fun configure(uid: String) {
-        val fullCoin = fullCoins.firstOrNull { it.coin.uid == uid } ?: return
-        val coinWallets = wallets.filter { it.coin == fullCoin.coin }
-        enableCoinService.configure(fullCoin, coinWallets.map { it.configuredPlatformCoin })
+    fun disable(token: Token) {
+        walletManager.activeWallets
+            .firstOrNull { it.token == token }
+            ?.let {
+                walletManager.delete(listOf(it))
+                updateSortedItems(token, false)
+            }
     }
 
     override fun clear() {
-        disposables.clear()
+        coroutineScope.cancel()
     }
 
     data class Item(
-        val fullCoin: FullCoin,
-        val state: ItemState
+        val token: Token,
+        val enabled: Boolean,
+        val hasInfo: Boolean
     )
-
-    sealed class ItemState {
-        object Unsupported : ItemState()
-        class Supported(val enabled: Boolean, val hasSettings: Boolean) : ItemState()
-    }
 }

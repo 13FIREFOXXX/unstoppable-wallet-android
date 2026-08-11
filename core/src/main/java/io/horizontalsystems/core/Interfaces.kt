@@ -1,26 +1,18 @@
 package io.horizontalsystems.core
 
-import android.app.Activity
-import android.content.SharedPreferences
-import androidx.biometric.BiometricPrompt
-import io.horizontalsystems.core.entities.Currency
-import io.horizontalsystems.core.security.KeyStoreValidationResult
-import io.reactivex.Flowable
-import io.reactivex.Observable
-import java.util.*
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Date
 import javax.crypto.SecretKey
 
 interface ICoreApp {
-    var preferences: SharedPreferences
-    var backgroundManager: BackgroundManager
     var encryptionManager: IEncryptionManager
     var systemInfoManager: ISystemInfoManager
-    var languageManager: ILanguageManager
-    var currencyManager: ICurrencyManager
     var keyStoreManager: IKeyStoreManager
     var keyProvider: IKeyProvider
     var pinComponent: IPinComponent
-    var pinStorage: IPinStorage
+    var pinSettingsStorage: IPinSettingsStorage
+    var lockoutStorage: ILockoutStorage
     var thirdKeyboardStorage: IThirdKeyboard
     var instance: CoreApp
 }
@@ -28,7 +20,6 @@ interface ICoreApp {
 interface IEncryptionManager {
     fun encrypt(data: String): String
     fun decrypt(data: String): String
-    fun getCryptoObject(): BiometricPrompt.CryptoObject?
 }
 
 interface ISystemInfoManager {
@@ -42,42 +33,34 @@ interface ISystemInfoManager {
 interface IPinComponent {
     var isBiometricAuthEnabled: Boolean
     val isPinSet: Boolean
+    val isLockedFlow: StateFlow<Boolean>
     val isLocked: Boolean
-    val pinSetFlowable: Flowable<Unit>
+    val pinSetFlow: SharedFlow<Unit>
 
-    fun willEnterForeground(activity: Activity)
+    fun willEnterForeground()
     fun didEnterBackground()
+    fun setPin(pin: String)
+    fun setDuressPin(pin: String)
+    fun disablePin()
+    fun disableDuressPin()
+    fun isDuressPinSet(): Boolean
+    fun unlock(pin: String): Boolean
+    fun validateCurrentLevel(pin: String): Boolean
+    fun onBiometricUnlock()
+    fun initDefaultPinLevel()
     fun updateLastExitDateBeforeRestart()
-    fun store(pin: String)
-    fun validate(pin: String): Boolean
-    fun clear()
-    fun onUnlock()
-    fun shouldShowPin(activity: Activity): Boolean
+    fun isUnique(pin: String, forDuress: Boolean): Boolean
+    fun keepUnlocked()
 }
 
-interface ILanguageManager {
-    var fallbackLocale: Locale
-    var currentLocale: Locale
-    var currentLanguage: String
-    val currentLanguageName: String
-
-    fun getName(language: String): String
-    fun getNativeName(language: String): String
-}
-
-interface ICurrencyManager {
-    var baseCurrency: Currency
-    val baseCurrencyUpdatedSignal: Observable<Unit>
-    val currencies: List<Currency>
-}
-
-interface IPinStorage {
+interface ILockoutStorage {
     var failedAttempts: Int?
     var lockoutUptime: Long?
+}
+
+interface IPinSettingsStorage {
     var biometricAuthEnabled: Boolean
     var pin: String?
-
-    fun clearPin()
 }
 
 interface IThirdKeyboard {
@@ -85,9 +68,9 @@ interface IThirdKeyboard {
 }
 
 interface IKeyStoreManager {
-    fun validateKeyStore(): KeyStoreValidationResult
+    fun validateKeyStore()
     fun removeKey()
-    fun resetApp()
+    fun resetApp(reason: String)
 }
 
 interface IKeyStoreCleaner {

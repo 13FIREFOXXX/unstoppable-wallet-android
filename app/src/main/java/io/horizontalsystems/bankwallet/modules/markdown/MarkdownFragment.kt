@@ -1,101 +1,77 @@
 package io.horizontalsystems.bankwallet.modules.markdown
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.core.os.bundleOf
-import androidx.core.view.isVisible
-import androidx.fragment.app.viewModels
-import androidx.lifecycle.Observer
+import android.os.Parcelable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
 import io.horizontalsystems.bankwallet.core.slideFromRight
-import io.horizontalsystems.bankwallet.databinding.FragmentMarkdownBinding
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import kotlinx.parcelize.Parcelize
 
-class MarkdownFragment : BaseFragment(), MarkdownContentAdapter.Listener {
+class MarkdownFragment : BaseComposeFragment() {
 
-    private lateinit var contentAdapter: MarkdownContentAdapter
-
-    private var _binding: FragmentMarkdownBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentMarkdownBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        if (arguments?.getBoolean(showAsClosablePopupKey) == true) {
-            binding.toolbar.inflateMenu(R.menu.close_menu)
-            binding.toolbar.setOnMenuItemClickListener { item ->
-                when (item.itemId) {
-                    R.id.menuClose -> {
-                        findNavController().popBackStack()
-                        true
-                    }
-                    else -> false
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            MarkdownScreen(
+                handleRelativeUrl = input.handleRelativeUrl,
+                showAsPopup = input.showAsPopup,
+                markdownUrl = input.markdownUrl,
+                onCloseClick = { navController.popBackStack() },
+                onUrlClick = { url ->
+                    navController.slideFromRight(
+                        R.id.markdownFragment, Input(url)
+                    )
                 }
-            }
-        } else {
-            binding.toolbar.setNavigationIcon(R.drawable.ic_back)
-            binding.toolbar.setNavigationOnClickListener {
-                findNavController().popBackStack()
-            }
-        }
-
-        val handleRelativeUrl = arguments?.getBoolean(handleRelativeUrlKey) ?: false
-        val markdownUrl = arguments?.getString(markdownUrlKey)
-        val gitReleaseUrl = arguments?.getString(gitReleaseNotesUrlKey)
-        val viewModel by viewModels<MarkdownViewModel> {
-            MarkdownModule.Factory(
-                markdownUrl,
-                gitReleaseUrl
             )
         }
-
-        contentAdapter = MarkdownContentAdapter(this, handleRelativeUrl)
-        binding.rvBlocks.adapter = contentAdapter
-
-        observe(viewModel)
     }
 
-    private fun observe(viewModel: MarkdownViewModel) {
-        viewModel.blocks.observe(viewLifecycleOwner, Observer {
-            contentAdapter.submitList(it)
-        })
+    @Parcelize
+    data class Input(
+        val markdownUrl: String,
+        val handleRelativeUrl: Boolean = false,
+        val showAsPopup: Boolean = false,
+    ) : Parcelable
+}
 
-        viewModel.statusLiveData.observe(viewLifecycleOwner, Observer {
-            binding.error.isVisible = it is LoadStatus.Failed
-        })
-    }
-
-    //  MarkdownContentAdapter listener
-
-    override fun onClick(url: String) {
-        findNavController().slideFromRight(
-            R.id.markdownFragment_markdownFragment,
-            bundleOf(markdownUrlKey to url)
+@Composable
+private fun MarkdownScreen(
+    handleRelativeUrl: Boolean,
+    showAsPopup: Boolean,
+    markdownUrl: String,
+    onCloseClick: () -> Unit,
+    onUrlClick: (String) -> Unit,
+    viewModel: MarkdownViewModel = viewModel(factory = MarkdownModule.Factory(markdownUrl))
+) {
+    HSScaffold(
+        title = stringResource(R.string.CoinPage_Indicators),
+        onBack = if (showAsPopup) null else onCloseClick,
+        menuItems = if (showAsPopup) listOf(
+            MenuItem(
+                title = TranslatableString.ResString(R.string.Button_Close),
+                icon = R.drawable.ic_close,
+                onClick = onCloseClick
+            )
+        ) else listOf()
+    ) {
+        MarkdownContent(
+            modifier = Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            viewState = viewModel.viewState,
+            markdownBlocks = viewModel.markdownBlocks,
+            handleRelativeUrl = handleRelativeUrl,
+            onRetryClick = { viewModel.retry() },
+            onUrlClick = onUrlClick
         )
-    }
-
-    companion object {
-        const val markdownUrlKey = "urlKey"
-        const val handleRelativeUrlKey = "handleRelativeUrlKey"
-        const val gitReleaseNotesUrlKey = "gitReleaseNotesUrlKey"
-        const val showAsClosablePopupKey = "showAsClosablePopupKey"
     }
 }

@@ -1,74 +1,63 @@
 package io.horizontalsystems.bankwallet.core.managers
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import io.horizontalsystems.bankwallet.core.App
+import io.horizontalsystems.bankwallet.core.BackgroundManager
+import io.horizontalsystems.bankwallet.core.BackgroundManagerState
 import io.horizontalsystems.bankwallet.core.UnsupportedAccountException
-import io.horizontalsystems.bankwallet.core.subscribeIO
 import io.horizontalsystems.bankwallet.entities.Account
 import io.horizontalsystems.bankwallet.entities.AccountType
-import io.horizontalsystems.bankwallet.entities.EvmNetwork
-import io.horizontalsystems.core.BackgroundManager
 import io.horizontalsystems.erc20kit.core.Erc20Kit
 import io.horizontalsystems.ethereumkit.core.EthereumKit
 import io.horizontalsystems.ethereumkit.core.signer.Signer
-import io.horizontalsystems.ethereumkit.models.*
+import io.horizontalsystems.ethereumkit.models.Address
+import io.horizontalsystems.ethereumkit.models.Chain
+import io.horizontalsystems.ethereumkit.models.FullTransaction
+import io.horizontalsystems.ethereumkit.models.GasPrice
+import io.horizontalsystems.ethereumkit.models.RpcSource
+import io.horizontalsystems.ethereumkit.models.TransactionData
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.merkleiokit.MerkleTransactionAdapter
+import io.horizontalsystems.nftkit.core.NftKit
 import io.horizontalsystems.oneinchkit.OneInchKit
+import io.horizontalsystems.uniswapkit.TokenFactory.UnsupportedChainError
 import io.horizontalsystems.uniswapkit.UniswapKit
+import io.horizontalsystems.uniswapkit.UniswapV3Kit
 import io.reactivex.Observable
 import io.reactivex.Single
-import io.reactivex.disposables.CompositeDisposable
 import io.reactivex.subjects.BehaviorSubject
 import io.reactivex.subjects.PublishSubject
-import java.net.URL
-
-interface IEvmNetworkProvider {
-    val evmNetworkObservable: Observable<Pair<Account, EvmNetwork>>
-
-    fun getEvmNetwork(account: Account): EvmNetwork
-}
-
-class EvmNetworkProviderBsc(private val accountSettingManager: AccountSettingManager) :
-    IEvmNetworkProvider {
-    override val evmNetworkObservable: Observable<Pair<Account, EvmNetwork>>
-        get() = accountSettingManager.binanceSmartChainNetworkObservable
-
-    override fun getEvmNetwork(account: Account) =
-        accountSettingManager.binanceSmartChainNetwork(account)
-}
-
-class EvmNetworkProviderEth(private val accountSettingManager: AccountSettingManager) :
-    IEvmNetworkProvider {
-    override val evmNetworkObservable: Observable<Pair<Account, EvmNetwork>>
-        get() = accountSettingManager.ethereumNetworkObservable
-
-    override fun getEvmNetwork(account: Account) = accountSettingManager.ethereumNetwork(account)
-}
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
+import java.net.URI
 
 class EvmKitManager(
-    private val etherscanApiKey: String,
+    val chain: Chain,
     private val backgroundManager: BackgroundManager,
-    private val evmNetworkProvider: IEvmNetworkProvider
-) : BackgroundManager.Listener {
-
-    private val disposables = CompositeDisposable()
+    private val syncSourceManager: EvmSyncSourceManager
+) {
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
+    private var job: Job? = null
 
     init {
-        backgroundManager.registerListener(this)
-
-        evmNetworkProvider.evmNetworkObservable
-            .subscribeIO { (account, _) ->
-                handleUpdateNetwork(account)
+        coroutineScope.launch {
+            syncSourceManager.syncSourceObservable.asFlow().collect { blockchain ->
+                handleUpdateNetwork(blockchain)
             }
-            .let {
-                disposables.add(it)
-            }
+        }
     }
 
-    private fun handleUpdateNetwork(account: Account) {
-        if (account != currentAccount) return
+    private fun handleUpdateNetwork(blockchainType: BlockchainType) {
+        if (blockchainType != evmKitWrapper?.blockchainType) return
 
         stopEvmKit()
 
-        evmKitUpdatedRelay.onNext(Unit)
+        evmKitUpdatedSubject.onNext(Unit)
     }
 
     private val kitStartedSubject = BehaviorSubject.createDefault(false)
@@ -84,43 +73,26 @@ class EvmKitManager(
     private var useCount = 0
     var currentAccount: Account? = null
         private set
-    private val evmKitUpdatedRelay = PublishSubject.create<Unit>()
+    private val evmKitUpdatedSubject = PublishSubject.create<Unit>()
 
     val evmKitUpdatedObservable: Observable<Unit>
-        get() = evmKitUpdatedRelay
+        get() = evmKitUpdatedSubject
 
     val statusInfo: Map<String, Any>?
         get() = evmKitWrapper?.evmKit?.statusInfo()
 
     @Synchronized
-    fun evmKit(account: Account): EthereumKit{
-        return evmKitWrapper(account).evmKit
-    }
-
-    @Synchronized
-    fun signer(account: Account): Signer? {
-        return evmKitWrapper(account).signer
-    }
-
-    @Synchronized
-    fun evmKitWrapper(account: Account): EvmKitWrapper {
-        if (this.evmKitWrapper != null && currentAccount != account) {
+    fun getEvmKitWrapper(account: Account, blockchainType: BlockchainType): EvmKitWrapper {
+        if (evmKitWrapper != null && currentAccount != account) {
             stopEvmKit()
         }
 
         if (this.evmKitWrapper == null) {
             val accountType = account.type
-            this.evmKitWrapper = when (accountType) {
-                is AccountType.Mnemonic -> {
-                    createKitInstance(accountType, account)
-                }
-                is AccountType.Address -> {
-                    createKitInstance(accountType, account)
-                }
-                else -> throw UnsupportedAccountException()
-            }
+            evmKitWrapper = createKitInstance(accountType, account, blockchainType)
             useCount = 0
             currentAccount = account
+            subscribeToEvents()
         }
 
         useCount++
@@ -128,77 +100,86 @@ class EvmKitManager(
     }
 
     private fun createKitInstance(
-        accountType: AccountType.Mnemonic,
-        account: Account
+        accountType: AccountType,
+        account: Account,
+        blockchainType: BlockchainType
     ): EvmKitWrapper {
-        val evmNetwork = evmNetworkProvider.getEvmNetwork(account)
-        val seed = accountType.seed
-        val address = Signer.address(seed, evmNetwork.chain)
-        val signer = Signer.getInstance(seed, evmNetwork.chain)
+        val syncSource = syncSourceManager.getSyncSource(blockchainType)
 
-        val kit = EthereumKit.getInstance(
+        val address: Address
+        var signer: Signer? = null
+
+        when (accountType) {
+            is AccountType.Mnemonic -> {
+                val seed: ByteArray = accountType.seed
+                address = Signer.address(seed, chain)
+                signer = Signer.getInstance(seed, chain)
+            }
+            is AccountType.EvmPrivateKey -> {
+                address = Signer.address(accountType.key)
+                signer = Signer.getInstance(accountType.key, chain)
+            }
+            is AccountType.EvmAddress -> {
+                address = Address(accountType.address)
+            }
+            else -> throw UnsupportedAccountException()
+        }
+
+        val evmKit = EthereumKit.getInstance(
             App.instance,
             address,
-            evmNetwork.chain,
-            evmNetwork.rpcSource,
-            transactionSource(evmNetwork.chain, etherscanApiKey),
+            chain,
+            syncSource.rpcSource,
+            syncSource.transactionSource,
             account.id
         )
 
-        Erc20Kit.addTransactionSyncer(kit)
-        Erc20Kit.addDecorator(kit)
+        Erc20Kit.addTransactionSyncer(evmKit)
+        Erc20Kit.addDecorators(evmKit)
 
-        UniswapKit.addDecorator(kit)
-        UniswapKit.addTransactionWatcher(kit)
-
-        OneInchKit.addDecorator(kit)
-        OneInchKit.addTransactionWatcher(kit)
-
-        kit.start()
-
-        val wrapper = EvmKitWrapper(kit, signer)
-
-        return wrapper
-    }
-
-    private fun transactionSource(chain: Chain, apiKey: String): TransactionSource {
-        return when (chain) {
-            Chain.BinanceSmartChain -> TransactionSource.bscscan(apiKey)
-            Chain.Ethereum -> TransactionSource.ethereumEtherscan(apiKey)
-            else -> TransactionSource.ropstenEtherscan(apiKey)
+        UniswapKit.addDecorators(evmKit)
+        try {
+            UniswapV3Kit.addDecorators(evmKit)
+        } catch (e: UnsupportedChainError.NoWethAddress) {
+            //do nothing
         }
-    }
+        OneInchKit.addDecorators(evmKit)
 
-    private fun createKitInstance(
-        accountType: AccountType.Address,
-        account: Account
-    ): EvmKitWrapper {
-        val evmNetwork = evmNetworkProvider.getEvmNetwork(account)
-        val address = accountType.address
+        val nftKit: NftKit? = null
+//        var nftKit: NftKit? = null
+//        val supportedNftTypes = blockchainType.supportedNftTypes
+//        if (supportedNftTypes.isNotEmpty()) {
+//            val nftKitInstance = NftKit.getInstance(App.instance, evmKit)
+//            supportedNftTypes.forEach {
+//                when (it) {
+//                    NftType.Eip721 -> {
+//                        nftKitInstance.addEip721TransactionSyncer()
+//                        nftKitInstance.addEip721Decorators()
+//                    }
+//                    NftType.Eip1155 -> {
+//                        nftKitInstance.addEip1155TransactionSyncer()
+//                        nftKitInstance.addEip1155Decorators()
+//                    }
+//                }
+//            }
+//            nftKit = nftKitInstance
+//        }
 
-        val kit = EthereumKit.getInstance(
-            App.instance,
-            Address(address),
-            evmNetwork.chain,
-            evmNetwork.rpcSource,
-            transactionSource(evmNetwork.chain, etherscanApiKey),
-            account.id
+        val merkleTransactionAdapter = MerkleTransactionAdapter.getInstance(
+            merkleIoPubKey = "pk_mbs_5f012edb2cf20a96b49429a3ed285a45",
+            address = address,
+            chain = chain,
+            context = App.instance,
+            walletId = account.id,
+            transactionManager = evmKit.transactionManager,
+            sourceTag = "unstoppable-wallet-android"
         )
 
-        Erc20Kit.addTransactionSyncer(kit)
-        Erc20Kit.addDecorator(kit)
+        merkleTransactionAdapter?.registerInKit(evmKit)
 
-        UniswapKit.addDecorator(kit)
-        UniswapKit.addTransactionWatcher(kit)
+        evmKit.start()
 
-        OneInchKit.addDecorator(kit)
-        OneInchKit.addTransactionWatcher(kit)
-
-        kit.start()
-
-        val wrapper = EvmKitWrapper(kit, null)
-
-        return wrapper
+        return EvmKitWrapper(evmKit, nftKit, blockchainType, signer, merkleTransactionAdapter)
     }
 
     @Synchronized
@@ -207,55 +188,67 @@ class EvmKitManager(
             useCount -= 1
 
             if (useCount < 1) {
+                Log.d("AAA", "stopEvmKit()")
                 stopEvmKit()
             }
         }
     }
 
+    private fun subscribeToEvents(){
+        job = coroutineScope.launch {
+            backgroundManager.stateFlow.collect { state ->
+                if (state == BackgroundManagerState.EnterForeground) {
+                    evmKitWrapper?.evmKit?.let { kit ->
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            kit.refresh()
+                        }, 1000)
+                    }
+                }
+            }
+        }
+    }
+
     private fun stopEvmKit() {
+        job?.cancel()
         evmKitWrapper?.evmKit?.stop()
         evmKitWrapper = null
         currentAccount = null
     }
-
-    //
-    // BackgroundManager.Listener
-    //
-
-    override fun willEnterForeground() {
-        super.willEnterForeground()
-        this.evmKitWrapper?.evmKit?.onEnterForeground()
-    }
-
-    override fun didEnterBackground() {
-        super.didEnterBackground()
-        this.evmKitWrapper?.evmKit?.onEnterBackground()
-    }
 }
 
-val RpcSource.urls: List<URL>
+val RpcSource.uris: List<URI>
     get() = when (this) {
-        is RpcSource.WebSocket -> listOf(url)
-        is RpcSource.Http -> urls
+        is RpcSource.WebSocket -> listOf(uri)
+        is RpcSource.Http -> uris
     }
 
-class EvmKitWrapper(val evmKit: EthereumKit, val signer: Signer?) {
+class EvmKitWrapper(
+    val evmKit: EthereumKit,
+    val nftKit: NftKit?,
+    val blockchainType: BlockchainType,
+    val signer: Signer?,
+    val merkleTransactionAdapter: MerkleTransactionAdapter?
+) {
 
     fun sendSingle(
         transactionData: TransactionData,
         gasPrice: GasPrice,
         gasLimit: Long,
-        nonce: Long? = null
+        nonce: Long?,
+        mevProtectionEnabled: Boolean
     ): Single<FullTransaction> {
-        return if (signer != null) {
-            evmKit.rawTransaction(transactionData, gasPrice, gasLimit, nonce)
-                .flatMap { rawTransaction ->
-                    val signature = signer.signature(rawTransaction)
+        if (signer == null) return Single.error(Exception())
+        if (mevProtectionEnabled && merkleTransactionAdapter == null) return Single.error(Exception())
+
+        return evmKit.rawTransaction(transactionData, gasPrice, gasLimit, nonce)
+            .flatMap { rawTransaction ->
+                val signature = signer.signature(rawTransaction)
+
+                if (mevProtectionEnabled && merkleTransactionAdapter != null) {
+                    merkleTransactionAdapter.send(rawTransaction, signature)
+                } else {
                     evmKit.send(rawTransaction, signature)
                 }
-        } else {
-            Single.error(Exception())
-        }
+            }
     }
-
 }

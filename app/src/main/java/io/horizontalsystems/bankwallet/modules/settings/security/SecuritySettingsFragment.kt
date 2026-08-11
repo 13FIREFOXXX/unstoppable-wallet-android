@@ -1,151 +1,151 @@
 package io.horizontalsystems.bankwallet.modules.settings.security
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.core.view.isVisible
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.Observer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.core.setOnSingleClickListener
-import io.horizontalsystems.bankwallet.core.slideFromRight
-import io.horizontalsystems.bankwallet.databinding.FragmentSettingsSecurityBinding
-import io.horizontalsystems.core.findNavController
-import io.horizontalsystems.core.getNavigationResult
-import io.horizontalsystems.pin.PinInteractionType
-import io.horizontalsystems.pin.PinModule
-import io.horizontalsystems.views.ListPosition
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.modules.settings.security.passcode.SecurityPasscodeSettingsModule
+import io.horizontalsystems.bankwallet.modules.settings.security.passcode.SecuritySettingsViewModel
+import io.horizontalsystems.bankwallet.modules.settings.security.ui.PasscodeBlock
+import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.ui.compose.components.CellUniversalLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.HsSwitch
+import io.horizontalsystems.bankwallet.ui.compose.components.InfoText
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_leah
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 
-class SecuritySettingsFragment : BaseFragment() {
+class SecuritySettingsFragment : BaseComposeFragment() {
 
-    private val viewModel by viewModels<SecuritySettingsViewModel>()
-
-    private var _binding: FragmentSettingsSecurityBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentSettingsSecurityBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
+    private val securitySettingsViewModel by viewModels<SecuritySettingsViewModel> {
+        SecurityPasscodeSettingsModule.Factory()
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
+    @Composable
+    override fun GetContent(navController: NavController) {
+        SecurityCenterScreen(
+            securitySettingsViewModel = securitySettingsViewModel,
+            navController = navController,
+        )
     }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        binding.toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
-        }
+}
 
-        viewModel.init()
-
-        binding.changePin.setOnSingleClickListener {
-            viewModel.delegate.didTapEditPin()
-        }
-
-        binding.privacy.setOnSingleClickListener {
-            viewModel.delegate.didTapPrivacy()
-        }
-
-        binding.biometricAuth.setOnClickListener {
-            binding.biometricAuth.switchToggle()
-        }
-
-        binding.biometricAuth.setOnCheckedChangeListener {
-            viewModel.delegate.didSwitchBiometricEnabled(it)
-        }
-
-        binding.enablePin.setOnSingleClickListener {
-            binding.enablePin.switchToggle()
-        }
-
-        binding.enablePin.setOnCheckedChangeListenerSingle {
-            viewModel.delegate.didSwitchPinSet(it)
-        }
-
-        //  Handling view model live events
-
-        viewModel.pinSetLiveData.observe(viewLifecycleOwner, Observer { pinEnabled ->
-            binding.enablePin.setChecked(pinEnabled)
-            binding.enablePin.showAttention(!pinEnabled)
-        })
-
-        viewModel.editPinVisibleLiveData.observe(viewLifecycleOwner, Observer { pinEnabled ->
-            binding.changePin.isVisible = pinEnabled
-            binding.enablePin.setListPosition(if (pinEnabled) ListPosition.First else ListPosition.Single)
-            if (pinEnabled) {
-                binding.changePin.setListPosition(ListPosition.Last)
-            }
-        })
-
-        viewModel.biometricSettingsVisibleLiveData.observe(viewLifecycleOwner, Observer { enabled ->
-            binding.biometricAuth.isVisible = enabled
-            binding.txtBiometricAuthInfo.isVisible = enabled
-        })
-
-        viewModel.biometricEnabledLiveData.observe(viewLifecycleOwner, Observer {
-            binding.biometricAuth.setChecked(it)
-        })
-
-        //  Router
-
-        viewModel.openEditPinLiveEvent.observe(viewLifecycleOwner, Observer {
-            findNavController().slideFromRight(
-                R.id.securitySettingsFragment_to_pinFragment,
-                PinModule.forEditPin()
-            )
-        })
-
-        viewModel.openSetPinLiveEvent.observe(viewLifecycleOwner, Observer {
-            findNavController().slideFromRight(
-                R.id.securitySettingsFragment_to_pinFragment,
-                PinModule.forSetPin()
-            )
-        })
-
-        viewModel.openUnlockPinLiveEvent.observe(viewLifecycleOwner, Observer {
-            findNavController().slideFromRight(
-                R.id.securitySettingsFragment_to_pinFragment,
-                PinModule.forUnlock()
-            )
-        })
-
-        viewModel.openPrivacySettingsLiveEvent.observe(viewLifecycleOwner, Observer {
-            findNavController().slideFromRight(
-                R.id.securitySettingsFragment_to_privacySettingsFragment
-            )
-        })
-
-        subscribeFragmentResult()
+@Composable
+private fun SecurityCenterScreen(
+    securitySettingsViewModel: SecuritySettingsViewModel,
+    navController: NavController,
+) {
+    LifecycleEventEffect(event = Lifecycle.Event.ON_RESUME) {
+        securitySettingsViewModel.update()
     }
 
-    private fun subscribeFragmentResult() {
-        getNavigationResult(PinModule.requestKey)?.let { bundle ->
-            val resultType = bundle.getParcelable<PinInteractionType>(PinModule.requestType)
-            val resultCode = bundle.getInt(PinModule.requestResult)
+    val uiState = securitySettingsViewModel.uiState
 
-            if (resultType == PinInteractionType.SET_PIN) {
-                when (resultCode) {
-                    PinModule.RESULT_OK -> viewModel.delegate.didSetPin()
-                    PinModule.RESULT_CANCELLED -> viewModel.delegate.didCancelSetPin()
-                }
-            }
+    HSScaffold(
+        title = stringResource(R.string.Settings_SecurityCenter),
+        onBack = navController::popBackStack,
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState())
+        ) {
+            PasscodeBlock(
+                securitySettingsViewModel,
+                navController
+            )
 
-            if (resultType == PinInteractionType.UNLOCK) {
-                when (resultCode) {
-                    PinModule.RESULT_OK -> viewModel.delegate.didUnlockPinToDisablePin()
-                    PinModule.RESULT_CANCELLED -> viewModel.delegate.didCancelUnlockPinToDisablePin()
-                }
+            VSpacer(height = 32.dp)
+
+            CellUniversalLawrenceSection {
+                SecurityCenterCell(
+                    start = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_off_24),
+                            tint = ComposeAppTheme.colors.grey,
+                            modifier = Modifier.size(24.dp),
+                            contentDescription = null
+                        )
+                    },
+                    center = {
+                        body_leah(
+                            text = stringResource(id = R.string.Appearance_BalanceAutoHide),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    end = {
+                        HsSwitch(
+                            checked = uiState.balanceAutoHideEnabled,
+                            onCheckedChange = {
+                                securitySettingsViewModel.onSetBalanceAutoHidden(it)
+                            }
+                        )
+                    }
+                )
             }
+            InfoText(
+                text = stringResource(R.string.Appearance_BalanceAutoHide_Description),
+                paddingBottom = 32.dp
+            )
+
+            DuressPasscodeBlock(
+                securitySettingsViewModel,
+                navController
+            )
+            InfoText(
+                text = stringResource(R.string.SettingsSecurity_DuressPinDescription),
+                paddingBottom = 32.dp
+            )
+
+            VSpacer(height = 32.dp)
+        }
+    }
+}
+
+@Composable
+fun SecurityCenterCell(
+    start: @Composable RowScope.() -> Unit,
+    center: @Composable RowScope.() -> Unit,
+    end: @Composable() (RowScope.() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    RowUniversal(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .height(48.dp),
+        verticalPadding = 0.dp,
+        onClick = onClick
+    ) {
+        start.invoke(this)
+        Spacer(Modifier.width(16.dp))
+        center.invoke(this)
+        end?.let {
+            Spacer(
+                Modifier
+                    .defaultMinSize(minWidth = 8.dp)
+                    .weight(1f)
+            )
+            end.invoke(this)
         }
     }
 }

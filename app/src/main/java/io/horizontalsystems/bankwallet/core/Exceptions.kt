@@ -1,10 +1,41 @@
 package io.horizontalsystems.bankwallet.core
 
+import androidx.compose.runtime.Composable
 import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.bankwallet.core.ethereum.CautionViewItem
 import io.horizontalsystems.bankwallet.core.providers.Translator
+import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
 import io.horizontalsystems.ethereumkit.api.jsonrpc.JsonRpc
 import io.horizontalsystems.ethereumkit.core.AddressValidator
 
+open class HSCaution(
+    val s: TranslatableString,
+    val type: Type = Type.Error,
+    val description: TranslatableString? = null
+) {
+    @Composable
+    fun getString() = s.getString()
+
+    @Composable
+    fun getDescription() = description?.getString()
+
+    enum class Type {
+        Error, Warning
+    }
+
+    fun isError() = type == Type.Error
+    fun isWarning() = type == Type.Warning
+
+    fun toCautionViewItem() = CautionViewItem(
+        s.toString(),
+        description?.toString() ?: "",
+        when (type) {
+            Type.Error -> CautionViewItem.Type.Error
+            Type.Warning -> CautionViewItem.Type.Warning
+        }
+    )
+}
+class NotEnoughData() : Exception()
 class UnsupportedException(override val message: String?) : Exception()
 class UnsupportedAccountException : Exception()
 class LocalizedException(val errorTextRes: Int) : Exception()
@@ -19,6 +50,9 @@ class NoDataException() : Exception() {
     }
 }
 
+class NoAuthTokenException(override val message: String = "Auth Token is not set or empty") : Exception()
+class InvalidAuthTokenException(override val message: String = "Auth Token is expired or invalid") : Exception()
+
 sealed class EvmError(message: String? = null) : Throwable(message) {
     object InsufficientBalanceWithFee : EvmError()
     object CannotEstimateSwap : EvmError()
@@ -26,6 +60,10 @@ sealed class EvmError(message: String? = null) : Throwable(message) {
     object LowerThanBaseGasLimit : EvmError()
     class ExecutionReverted(message: String?) : EvmError(message)
     class RpcError(message: String?) : EvmError(message)
+}
+
+sealed class PasswordError : Throwable() {
+    object PasswordInvalid : PasswordError()
 }
 
 sealed class EvmAddressError : Throwable() {
@@ -44,7 +82,9 @@ val Throwable.convertedError: Throwable
                 )
             ) {
                 EvmError.InsufficientBalanceWithFee
-            } else if (error.message.contains("max fee per gas less than block base fee")) {
+            } else if (error.message.contains("max fee per gas less than block base fee") ||
+                error.message.contains("fee cap less than block base fee")
+            ) {
                 EvmError.LowerThanBaseGasLimit
             } else if (error.message.contains("execution reverted")) {
                 EvmError.ExecutionReverted(error.message)

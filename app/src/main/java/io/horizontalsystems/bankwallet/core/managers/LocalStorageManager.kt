@@ -2,55 +2,68 @@ package io.horizontalsystems.bankwallet.core.managers
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import io.horizontalsystems.bankwallet.core.IChartTypeStorage
 import io.horizontalsystems.bankwallet.core.ILocalStorage
 import io.horizontalsystems.bankwallet.core.IMarketStorage
 import io.horizontalsystems.bankwallet.entities.AccountType
+import io.horizontalsystems.bankwallet.entities.AppVersion
 import io.horizontalsystems.bankwallet.entities.LaunchPage
 import io.horizontalsystems.bankwallet.entities.SyncMode
-import io.horizontalsystems.bankwallet.entities.TransactionDataSortingType
+import io.horizontalsystems.bankwallet.modules.amount.AmountInputType
 import io.horizontalsystems.bankwallet.modules.balance.BalanceSortType
+import io.horizontalsystems.bankwallet.modules.balance.BalanceViewType
 import io.horizontalsystems.bankwallet.modules.main.MainModule
-import io.horizontalsystems.bankwallet.modules.market.MarketField
 import io.horizontalsystems.bankwallet.modules.market.MarketModule
-import io.horizontalsystems.bankwallet.modules.market.SortingField
-import io.horizontalsystems.bankwallet.modules.send.SendModule
-import io.horizontalsystems.bankwallet.modules.settings.theme.ThemeType
-import io.horizontalsystems.bankwallet.modules.swap.SwapMainModule
-import io.horizontalsystems.core.IPinStorage
+import io.horizontalsystems.bankwallet.modules.market.TimeDuration
+import io.horizontalsystems.bankwallet.modules.market.favorites.WatchlistSorting
+import io.horizontalsystems.bankwallet.modules.roi.PerformanceCoin
+import io.horizontalsystems.bankwallet.modules.settings.appearance.AppIcon
+import io.horizontalsystems.bankwallet.modules.settings.appearance.PriceChangeInterval
+import io.horizontalsystems.bankwallet.modules.settings.security.autolock.AutoLockInterval
+import io.horizontalsystems.bankwallet.modules.theme.ThemeType
+import io.horizontalsystems.core.ILockoutStorage
+import io.horizontalsystems.core.IPinSettingsStorage
 import io.horizontalsystems.core.IThirdKeyboard
-import io.horizontalsystems.core.entities.AppVersion
 import io.horizontalsystems.marketkit.models.HsTimePeriod
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.util.UUID
 
-class LocalStorageManager(private val preferences: SharedPreferences)
-    : ILocalStorage, IPinStorage, IChartTypeStorage, IThirdKeyboard, IMarketStorage {
+class LocalStorageManager(
+    private val preferences: SharedPreferences
+) : ILocalStorage, IPinSettingsStorage, ILockoutStorage, IThirdKeyboard, IMarketStorage {
 
     private val THIRD_KEYBOARD_WARNING_MSG = "third_keyboard_warning_msg"
     private val SEND_INPUT_TYPE = "send_input_type"
     private val BASE_CURRENCY_CODE = "base_currency_code"
+    private val AUTH_TOKEN = "auth_token"
     private val FAILED_ATTEMPTS = "failed_attempts"
     private val LOCKOUT_TIMESTAMP = "lockout_timestamp"
     private val BASE_BITCOIN_PROVIDER = "base_bitcoin_provider"
     private val BASE_LITECOIN_PROVIDER = "base_litecoin_provider"
     private val BASE_ETHEREUM_PROVIDER = "base_ethereum_provider"
     private val BASE_DASH_PROVIDER = "base_dash_provider"
-    private val BASE_BINANCE_PROVIDER = "base_binance_provider"
     private val BASE_ZCASH_PROVIDER = "base_zcash_provider"
     private val SYNC_MODE = "sync_mode"
     private val SORT_TYPE = "balance_sort_type"
-    private val CHART_INTERVAL = "prev_chart_interval"
     private val APP_VERSIONS = "app_versions"
     private val ALERT_NOTIFICATION_ENABLED = "alert_notification"
-    private val LOCK_TIME_ENABLED = "lock_time_enabled"
     private val ENCRYPTION_CHECKER_TEXT = "encryption_checker_text"
     private val BITCOIN_DERIVATION = "bitcoin_derivation"
     private val TOR_ENABLED = "tor_enabled"
     private val APP_LAUNCH_COUNT = "app_launch_count"
     private val RATE_APP_LAST_REQ_TIME = "rate_app_last_req_time"
-    private val TRANSACTION_DATA_SORTING_TYPE = "transaction_data_sorting_type"
     private val BALANCE_HIDDEN = "balance_hidden"
+    private val TERMS_AGREED = "terms_agreed"
     private val CHECKED_TERMS = "checked_terms"
     private val MARKET_CURRENT_TAB = "market_current_tab"
     private val BIOMETRIC_ENABLED = "biometric_auth_enabled"
@@ -61,21 +74,59 @@ class LocalStorageManager(private val preferences: SharedPreferences)
     private val CURRENT_THEME = "current_theme"
     private val CHANGELOG_SHOWN_FOR_APP_VERSION = "changelog_shown_for_app_version"
     private val IGNORE_ROOTED_DEVICE_WARNING = "ignore_rooted_device_warning"
-    private val SWAP_PROVIDER = "swap_provider_"
     private val LAUNCH_PAGE = "launch_page"
+    private val APP_ICON = "app_icon"
     private val MAIN_TAB = "main_tab"
-    private val CUSTOM_TOKENS_RESTORE_COMPLETED = "custom_tokens_restore_completed"
-    private val FAVORITE_COIN_IDS_MIGRATED = "favorite_coins_ids_migrated"
-    private val MARKET_FAVORITES_SORTING_FIELD = "market_favorites_sorting_field"
-    private val MARKET_FAVORITES_MARKET_FIELD = "market_favorites_market_field"
+    private val MARKET_FAVORITES_SORTING = "market_favorites_sorting"
+    private val MARKET_FAVORITES_SHOW_SIGNALS = "market_favorites_show_signals"
+    private val MARKET_FAVORITES_TIME_DURATION = "market_favorites_time_duration"
+    private val MARKET_FAVORITES_MANUAL_SORTING_ORDER = "market_favorites_manual_sorting_order"
     private val RELAUNCH_BY_SETTING_CHANGE = "relaunch_by_setting_change"
+    private val MARKETS_TAB_ENABLED = "markets_tab_enabled"
+    private val BALANCE_AUTO_HIDE_ENABLED = "balance_auto_hide_enabled"
+    private val NON_RECOMMENDED_ACCOUNT_ALERT_DISMISSED_ACCOUNTS = "non_recommended_account_alert_dismissed_accounts"
+    private val PERSONAL_SUPPORT_ENABLED = "personal_support_enabled"
+    private val APP_ID = "app_id"
+    private val APP_AUTO_LOCK_INTERVAL = "app_auto_lock_interval"
+    private val HIDE_SUSPICIOUS_TX = "hide_suspicious_tx"
+    private val PIN_RANDOMIZED = "pin_randomized"
+    private val UTXO_EXPERT_MODE = "utxo_expert_mode"
+    private val RBF_ENABLED = "rbf_enabled"
+    private val STATS_SYNC_TIME = "stats_sync_time"
+    private val PRICE_CHANGE_INTERVAL = "price_change_interval"
+    private val UI_STATS_ENABLED = "ui_stats_enabled"
+    private val LAST_MIGRATION_VERSION = "last_migration_version"
+
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
+    private val _utxoExpertModeEnabledFlow = MutableStateFlow(false)
+    override val utxoExpertModeEnabledFlow = _utxoExpertModeEnabledFlow
+
+    private val _marketSignalsStateChangedFlow =  MutableSharedFlow<Boolean>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val marketSignalsStateChangedFlow = _marketSignalsStateChangedFlow
 
     private val gson by lazy { Gson() }
 
-    override var sendInputType: SendModule.InputType?
+    override var zcashUnshieldedBalanceAlerts: Map<String, BigDecimal>
+        get() {
+            val jsonStr = preferences.getString("zcashUnshieldedBalanceAlerts", null) ?: return mapOf()
+            val type = object : TypeToken<Map<String, BigDecimal>>() {}.type
+            return gson.fromJson(jsonStr, type)
+        }
+        set(value) {
+            val jsonStr = gson.toJson(value)
+            preferences.edit { putString("zcashUnshieldedBalanceAlerts", jsonStr) }
+        }
+
+    override var chartIndicatorsEnabled: Boolean
+        get() = preferences.getBoolean("chartIndicatorsEnabled", false)
+        set(enabled) {
+            preferences.edit().putBoolean("chartIndicatorsEnabled", enabled).apply()
+        }
+
+    override var amountInputType: AmountInputType?
         get() = preferences.getString(SEND_INPUT_TYPE, null)?.let {
             try {
-                SendModule.InputType.valueOf(it)
+                AmountInputType.valueOf(it)
             } catch (e: IllegalArgumentException) {
                 null
             }
@@ -88,10 +139,40 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             }
         }
 
+    override var marketSearchRecentCoinUids: List<String>
+        get() = preferences.getString("marketSearchRecentCoinUids", null)?.split(",") ?: listOf()
+        set(value) {
+            preferences.edit().putString("marketSearchRecentCoinUids", value.joinToString(",")).apply()
+        }
+
+    override var zcashAccountIds: Set<String>
+        get() = preferences.getStringSet("zcashAccountIds", setOf()) ?: setOf()
+        set(value) {
+            preferences.edit().putStringSet("zcashAccountIds", value).apply()
+        }
+
     override var baseCurrencyCode: String?
         get() = preferences.getString(BASE_CURRENCY_CODE, null)
         set(value) {
             preferences.edit().putString(BASE_CURRENCY_CODE, value).apply()
+        }
+
+    override var authToken: String?
+        get() = preferences.getString(AUTH_TOKEN, null)
+        set(value) {
+            preferences.edit().putString(AUTH_TOKEN, value).apply()
+        }
+
+    override val appId: String?
+        get() {
+            return when (val id = preferences.getString(APP_ID, null)) {
+                null -> {
+                    val newId = UUID.randomUUID().toString()
+                    preferences.edit().putString(APP_ID, newId).apply()
+                    newId
+                }
+                else -> id
+            }
         }
 
     override var baseBitcoinProvider: String?
@@ -118,12 +199,6 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putString(BASE_DASH_PROVIDER, value).apply()
         }
 
-    override var baseBinanceProvider: String?
-        get() = preferences.getString(BASE_BINANCE_PROVIDER, null)
-        set(value) {
-            preferences.edit().putString(BASE_BINANCE_PROVIDER, value).apply()
-        }
-
     override var baseZcashProvider: String?
         get() = preferences.getString(BASE_ZCASH_PROVIDER, null)
         set(value) {
@@ -133,7 +208,7 @@ class LocalStorageManager(private val preferences: SharedPreferences)
     override var sortType: BalanceSortType
         get() {
             val sortString = preferences.getString(SORT_TYPE, null)
-                    ?: BalanceSortType.Value.getAsString()
+                ?: BalanceSortType.Value.getAsString()
             return BalanceSortType.getTypeFromString(sortString)
         }
         set(sortType) {
@@ -151,16 +226,32 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putString(APP_VERSIONS, versionsString).apply()
         }
 
+    override var selectedPeriods: List<HsTimePeriod>
+        get() {
+            val jsonStr = preferences.getString("selectedPeriods", null) ?: return listOf()
+            val type = object : TypeToken<ArrayList<HsTimePeriod>>() {}.type
+            return gson.fromJson(jsonStr, type)
+        }
+        set(value) {
+            val jsonStr = gson.toJson(value)
+            preferences.edit().putString("selectedPeriods", jsonStr).apply()
+        }
+
+    override var roiPerformanceCoins: List<PerformanceCoin>
+        get() {
+            val jsonStr = preferences.getString("roiPerformanceCoins", null) ?: return listOf()
+            val type = object : TypeToken<ArrayList<PerformanceCoin>>() {}.type
+            return gson.fromJson(jsonStr, type)
+        }
+        set(value) {
+            val jsonStr = gson.toJson(value)
+            preferences.edit().putString("roiPerformanceCoins", jsonStr).apply()
+        }
+
     override var isAlertNotificationOn: Boolean
         get() = preferences.getBoolean(ALERT_NOTIFICATION_ENABLED, true)
         set(enabled) {
             preferences.edit().putBoolean(ALERT_NOTIFICATION_ENABLED, enabled).apply()
-        }
-
-    override var isLockTimeEnabled: Boolean
-        get() = preferences.getBoolean(LOCK_TIME_ENABLED, false)
-        set(enabled) {
-            preferences.edit().putBoolean(LOCK_TIME_ENABLED, enabled).apply()
         }
 
     override var encryptedSampleText: String?
@@ -175,9 +266,25 @@ class LocalStorageManager(private val preferences: SharedPreferences)
 
     override var currentTheme: ThemeType
         get() = preferences.getString(CURRENT_THEME, null)?.let { ThemeType.valueOf(it) }
-                ?: ThemeType.System
+            ?: ThemeType.System
         set(themeType) {
             preferences.edit().putString(CURRENT_THEME, themeType.value).apply()
+        }
+
+    override var balanceViewType: BalanceViewType?
+        get() = preferences.getString("balanceViewType", null)?.let {
+            try {
+                BalanceViewType.valueOf(it)
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+        }
+        set(value) {
+            if (value != null) {
+                preferences.edit().putString("balanceViewType", value.name).apply()
+            } else {
+                preferences.edit().remove("balanceViewType").apply()
+            }
         }
 
     //  IKeyboardStorage
@@ -230,10 +337,6 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putString(PIN, value).apply()
         }
 
-    override fun clearPin() {
-        preferences.edit().remove(PIN).apply()
-    }
-
     //used only in db migration
     override var syncMode: SyncMode?
         get() = preferences.getString(SYNC_MODE, null)?.let {
@@ -259,14 +362,6 @@ class LocalStorageManager(private val preferences: SharedPreferences)
 
     //  IChartTypeStorage
 
-    override var chartInterval: HsTimePeriod
-        get() = HsTimePeriod.values().firstOrNull {
-            preferences.getString(CHART_INTERVAL, null) == it.value
-        } ?: HsTimePeriod.Day1
-        set(interval) {
-            preferences.edit().putString(CHART_INTERVAL, interval.value).apply()
-        }
-
     override var torEnabled: Boolean
         get() = preferences.getBoolean(TOR_ENABLED, false)
         @SuppressLint("ApplySharedPref")
@@ -287,31 +382,34 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putLong(RATE_APP_LAST_REQ_TIME, value).apply()
         }
 
-    override var transactionSortingType: TransactionDataSortingType
-        get() {
-            val txSortingTypeString = preferences.getString(TRANSACTION_DATA_SORTING_TYPE, null)
-            return txSortingTypeString?.let { TransactionDataSortingType.valueOf(it) }
-                    ?: TransactionDataSortingType.Shuffle
-        }
-        set(sortingType) {
-            preferences.edit().putString(TRANSACTION_DATA_SORTING_TYPE, sortingType.value).apply()
-        }
-
     override var balanceHidden: Boolean
         get() = preferences.getBoolean(BALANCE_HIDDEN, false)
         set(value) {
             preferences.edit().putBoolean(BALANCE_HIDDEN, value).apply()
         }
 
-    override var checkedTerms: List<Term>
-        get() {
-            val termsString = preferences.getString(CHECKED_TERMS, null) ?: return listOf()
-            val type = object : TypeToken<ArrayList<Term>>() {}.type
-            return gson.fromJson(termsString, type)
-        }
+    override var balanceAutoHideEnabled: Boolean
+        get() = preferences.getBoolean(BALANCE_AUTO_HIDE_ENABLED, false)
         set(value) {
-            val termsString = gson.toJson(value)
-            preferences.edit().putString(CHECKED_TERMS, termsString).apply()
+            preferences.edit().putBoolean(BALANCE_AUTO_HIDE_ENABLED, value).commit()
+        }
+
+    override var balanceTotalCoinUid: String?
+        get() = preferences.getString("balanceTotalCoinUid", null)
+        set(value) {
+            preferences.edit().putString("balanceTotalCoinUid", value).apply()
+        }
+
+    override var termsAccepted: Boolean
+        get() = preferences.getBoolean(TERMS_AGREED, false)
+        set(value) {
+            preferences.edit().putBoolean(TERMS_AGREED, value).commit()
+        }
+
+    override var checkedTerms: List<String>
+        get() = preferences.getString(CHECKED_TERMS, null)?.split(",") ?: listOf()
+        set(value) {
+            preferences.edit().putString(CHECKED_TERMS, value.joinToString(",")).apply()
         }
 
     override var currentMarketTab: MarketModule.Tab?
@@ -360,40 +458,51 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putString(LAUNCH_PAGE, value?.name).apply()
         }
 
-    override var mainTab: MainModule.MainTab?
+    override var appIcon: AppIcon?
+        get() = preferences.getString(APP_ICON, null)?.let {
+            AppIcon.fromString(it)
+        }
+        set(value) {
+            preferences.edit().putString(APP_ICON, value?.name).apply()
+        }
+
+    override var mainTab: MainModule.MainNavigation?
         get() = preferences.getString(MAIN_TAB, null)?.let {
-            MainModule.MainTab.fromString(it)
+            MainModule.MainNavigation.fromString(it)
         }
         set(value) {
             preferences.edit().putString(MAIN_TAB, value?.name).apply()
         }
 
-    override var customTokensRestoreCompleted: Boolean
-        get() = preferences.getBoolean(CUSTOM_TOKENS_RESTORE_COMPLETED, false)
+    override var marketFavoritesSorting: WatchlistSorting?
+        get() = preferences.getString(MARKET_FAVORITES_SORTING, null)?.let {
+            WatchlistSorting.valueOf(it)
+        }
         set(value) {
-            preferences.edit().putBoolean(CUSTOM_TOKENS_RESTORE_COMPLETED, value).apply()
+            preferences.edit().putString(MARKET_FAVORITES_SORTING, value?.name).apply()
         }
 
-    override var favoriteCoinIdsMigrated: Boolean
-        get() = preferences.getBoolean(FAVORITE_COIN_IDS_MIGRATED, false)
+    override var marketFavoritesShowSignals: Boolean
+        get() = preferences.getBoolean(MARKET_FAVORITES_SHOW_SIGNALS, false)
         set(value) {
-            preferences.edit().putBoolean(FAVORITE_COIN_IDS_MIGRATED, value).apply()
+            preferences.edit().putBoolean(MARKET_FAVORITES_SHOW_SIGNALS, value).apply()
+            coroutineScope.launch {
+                _marketSignalsStateChangedFlow.emit(value)
+            }
         }
 
-    override var marketFavoritesSortingField: SortingField?
-        get() = preferences.getString(MARKET_FAVORITES_SORTING_FIELD, null)?.let {
-            SortingField.fromString(it)
-        }
+    override var marketFavoritesManualSortingOrder: List<String>
+        get() = preferences.getString(MARKET_FAVORITES_MANUAL_SORTING_ORDER, null)?.split(",") ?: listOf()
         set(value) {
-            preferences.edit().putString(MARKET_FAVORITES_SORTING_FIELD, value?.name).apply()
+            preferences.edit().putString(MARKET_FAVORITES_MANUAL_SORTING_ORDER, value.joinToString(",")).apply()
         }
 
-    override var marketFavoritesMarketField: MarketField?
-        get() = preferences.getString(MARKET_FAVORITES_MARKET_FIELD, null)?.let {
-            MarketField.fromString(it)
+    override var marketFavoritesPeriod: TimeDuration?
+        get() = preferences.getString(MARKET_FAVORITES_TIME_DURATION, null)?.let {
+            TimeDuration.entries.find { period -> period.name == it }
         }
         set(value) {
-            preferences.edit().putString(MARKET_FAVORITES_MARKET_FIELD, value?.name).apply()
+            preferences.edit().putString(MARKET_FAVORITES_TIME_DURATION, value?.name).apply()
         }
 
     override var relaunchBySettingChange: Boolean
@@ -402,16 +511,135 @@ class LocalStorageManager(private val preferences: SharedPreferences)
             preferences.edit().putBoolean(RELAUNCH_BY_SETTING_CHANGE, value).commit()
         }
 
-    override fun getSwapProviderId(blockchain: SwapMainModule.Blockchain): String? {
-        return preferences.getString(getSwapProviderKey(blockchain), null)
-    }
+    override var marketsTabEnabled: Boolean
+        get() = preferences.getBoolean(MARKETS_TAB_ENABLED, true)
+        set(value) {
+            preferences.edit().putBoolean(MARKETS_TAB_ENABLED, value).commit()
+            _marketsTabEnabledFlow.update {
+                value
+            }
+        }
 
-    override fun setSwapProviderId(blockchain: SwapMainModule.Blockchain, providerId: String) {
-        preferences.edit().putString(getSwapProviderKey(blockchain), providerId).apply()
-    }
+    override var balanceTabButtonsEnabled: Boolean
+        get() = preferences.getBoolean("balanceTabButtonsEnabled", true)
+        set(value) {
+            preferences.edit().putBoolean("balanceTabButtonsEnabled", value).apply()
+            balanceTabButtonsEnabledFlow.update { value }
+        }
 
-    private fun getSwapProviderKey(blockchain: SwapMainModule.Blockchain): String {
-        return SWAP_PROVIDER + blockchain.id + if (blockchain.mainNet) "MainNet" else "TestNet"
-    }
+    override var amountRoundingEnabled: Boolean
+        get() = preferences.getBoolean("amountRoundingEnabled", true)
+        set(value) {
+            preferences.edit().putBoolean("amountRoundingEnabled", value).apply()
+            amountRoundingEnabledFlow.update { value }
+        }
 
+    override val balanceTabButtonsEnabledFlow = MutableStateFlow(balanceTabButtonsEnabled)
+    override val amountRoundingEnabledFlow = MutableStateFlow(amountRoundingEnabled)
+
+    override var personalSupportEnabled: Boolean
+        get() = preferences.getBoolean(PERSONAL_SUPPORT_ENABLED, false)
+        set(enabled) {
+            preferences.edit().putBoolean(PERSONAL_SUPPORT_ENABLED, enabled).apply()
+        }
+
+    override var hideSuspiciousTransactions: Boolean
+        get() = preferences.getBoolean(HIDE_SUSPICIOUS_TX, true)
+        set(value) {
+            preferences.edit().putBoolean(HIDE_SUSPICIOUS_TX, value).apply()
+        }
+
+    override var pinRandomized: Boolean
+        get() = preferences.getBoolean(PIN_RANDOMIZED, false)
+        set(value) {
+            preferences.edit().putBoolean(PIN_RANDOMIZED, value).apply()
+        }
+
+    private val _marketsTabEnabledFlow = MutableStateFlow(marketsTabEnabled)
+    override val marketsTabEnabledFlow = _marketsTabEnabledFlow.asStateFlow()
+
+    override var autoLockInterval: AutoLockInterval
+        get() = preferences.getString(APP_AUTO_LOCK_INTERVAL, null)?.let {
+            AutoLockInterval.fromRaw(it)
+        } ?: AutoLockInterval.AFTER_1_MIN
+        set(value) {
+            preferences.edit().putString(APP_AUTO_LOCK_INTERVAL, value.raw).apply()
+        }
+
+    override var recipientAddressCheckEnabled: Boolean
+        get() = preferences.getBoolean("recipientAddressCheckEnabled", true)
+        set(value) {
+            preferences.edit().putBoolean("recipientAddressCheckEnabled", value).apply()
+        }
+
+    override var utxoExpertModeEnabled: Boolean
+        get() = preferences.getBoolean(UTXO_EXPERT_MODE, false)
+        set(value) {
+            preferences.edit().putBoolean(UTXO_EXPERT_MODE, value).apply()
+            _utxoExpertModeEnabledFlow.update {
+                value
+            }
+        }
+
+    override var rbfEnabled: Boolean
+        get() = preferences.getBoolean(RBF_ENABLED, true)
+        set(value) {
+            preferences.edit().putBoolean(RBF_ENABLED, value).apply()
+        }
+
+    override var statsLastSyncTime: Long
+        get() = preferences.getLong(STATS_SYNC_TIME, 0)
+        set(value) {
+            preferences.edit().putLong(STATS_SYNC_TIME, value).apply()
+        }
+
+    override var priceChangeInterval: PriceChangeInterval
+        get() = preferences.getString(PRICE_CHANGE_INTERVAL, null)?.let {
+            PriceChangeInterval.fromRaw(it)
+        } ?: PriceChangeInterval.LAST_24H
+        set(value) {
+            preferences.edit().putString(PRICE_CHANGE_INTERVAL, value.raw).apply()
+
+            priceChangeIntervalFlow.update { value }
+        }
+
+    override val priceChangeIntervalFlow = MutableStateFlow(priceChangeInterval)
+
+    override var uiStatsEnabled: Boolean?
+        get() = when {
+            preferences.contains(UI_STATS_ENABLED) -> {
+                preferences.getBoolean(UI_STATS_ENABLED, false)
+            }
+            else -> null
+        }
+        set(value) {
+            val editor = preferences.edit()
+            if (value == null) {
+                editor.remove(UI_STATS_ENABLED).apply()
+            } else {
+                editor.putBoolean(UI_STATS_ENABLED, value).apply()
+            }
+        }
+
+    override var donateUsLastShownDate: Long?
+        get() {
+            val timestamp = preferences.getLong("donate_us_last_shown_time", 0L)
+            return when (timestamp) {
+                0L -> null
+                else -> timestamp
+            }
+        }
+        set(value) {
+            value?.let {
+                preferences.edit().putLong("donate_us_last_shown_time", it).apply()
+            }
+        }
+
+    override var lastMigrationVersion: Int?
+        get() = if (preferences.contains(LAST_MIGRATION_VERSION)) preferences.getInt(LAST_MIGRATION_VERSION, 0) else null
+        set(value) {
+            value?.let {
+                preferences.edit().putInt(LAST_MIGRATION_VERSION, it).apply()
+            }
+        }
 }

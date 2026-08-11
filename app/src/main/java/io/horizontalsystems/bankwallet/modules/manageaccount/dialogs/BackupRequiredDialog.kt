@@ -1,41 +1,41 @@
 package io.horizontalsystems.bankwallet.modules.manageaccount.dialogs
 
 import android.os.Bundle
+import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.core.os.bundleOf
+import androidx.compose.ui.text.style.TextAlign
 import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.getInput
+import io.horizontalsystems.bankwallet.core.slideFromBottom
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
 import io.horizontalsystems.bankwallet.entities.Account
-import io.horizontalsystems.bankwallet.modules.backupkey.BackupKeyModule
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.components.ButtonPrimaryYellow
-import io.horizontalsystems.bankwallet.ui.compose.components.TextImportantWarning
 import io.horizontalsystems.bankwallet.ui.extensions.BaseComposableBottomSheetFragment
-import io.horizontalsystems.bankwallet.ui.extensions.BottomSheetHeader
+import io.horizontalsystems.bankwallet.uiv3.components.bottomsheet.BottomSheetContent
+import io.horizontalsystems.bankwallet.uiv3.components.bottomsheet.BottomSheetHeaderV3
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonSize
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonStyle
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonVariant
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSButton
+import io.horizontalsystems.bankwallet.uiv3.components.info.TextBlock
 import io.horizontalsystems.core.findNavController
+import kotlinx.parcelize.Parcelize
 
 class BackupRequiredDialog : BaseComposableBottomSheetFragment() {
-
-    private val account by lazy {
-        requireArguments().getParcelable<Account>(ACCOUNT)
-    }
-
-    private val coinTitle by lazy {
-        requireArguments().getString(COIN_TITLE) ?: ""
-    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -47,62 +47,71 @@ class BackupRequiredDialog : BaseComposableBottomSheetFragment() {
                 ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
             )
             setContent {
-                account?.let {
-                    BackupRequiredScreen(findNavController(), it, coinTitle)
+                val navController = findNavController()
+                navController.getInput<Input>()?.let { input ->
+                    BackupRequiredScreen(navController, input.account, input.text)
                 }
             }
         }
     }
 
-    companion object {
-        private const val ACCOUNT = "account"
-        private const val COIN_TITLE = "coin_title"
-
-        fun prepareParams(account: Account, coinTitle: String) = bundleOf(
-            ACCOUNT to account,
-            COIN_TITLE to coinTitle,
-        )
-    }
+    @Parcelize
+    data class Input(val account: Account, val text: String) : Parcelable
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupRequiredScreen(navController: NavController, account: Account, coinTitle: String) {
+fun BackupRequiredScreen(navController: NavController, account: Account, text: String) {
     ComposeAppTheme {
-        BottomSheetHeader(
-            iconPainter = painterResource(R.drawable.ic_attention_red_24),
-            title = stringResource(R.string.ManageAccount_BackupRequired_Title),
-            subtitle = account.name,
-            onCloseClick = {
-                navController.popBackStack()
+        BottomSheetContent(
+            onDismissRequest = navController::popBackStack,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            buttons = {
+                HSButton(
+                    title = stringResource(R.string.BackupRecoveryPhrase_ManualBackup),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        navController.slideFromBottom(
+                            R.id.backupKeyFragment,
+                            account
+                        )
+
+                        stat(
+                            page = StatPage.BackupRequired,
+                            event = StatEvent.Open(StatPage.ManualBackup)
+                        )
+                    }
+                )
+                HSButton(
+                    title = stringResource(R.string.BackupRecoveryPhrase_LocalBackup),
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = ButtonVariant.Secondary,
+                    onClick = {
+                        navController.slideFromBottom(R.id.backupLocalFragment, account)
+
+                        stat(
+                            page = StatPage.BackupRequired,
+                            event = StatEvent.Open(StatPage.FileBackup)
+                        )
+                    }
+                )
+                HSButton(
+                    title = stringResource(R.string.BackupRecoveryPhrase_Later),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = ButtonStyle.Transparent,
+                    variant = ButtonVariant.Secondary,
+                    size = ButtonSize.Medium,
+                    onClick = navController::popBackStack
+                )
+            },
+            content = {
+                BottomSheetHeaderV3(
+                    image72 = painterResource(R.drawable.warning_filled_24),
+                    imageTint = ComposeAppTheme.colors.jacob,
+                    title = stringResource(R.string.BackupManager_BackupRequired)
+                )
+                TextBlock(text = text, textAlign = TextAlign.Center)
             }
-        ) {
-            Divider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = 1.dp,
-                color = ComposeAppTheme.colors.steel10
-            )
-            TextImportantWarning(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                text = stringResource(R.string.ManageAccount_BackupRequired_Description, account.name, coinTitle)
-            )
-            Divider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = 1.dp,
-                color = ComposeAppTheme.colors.steel10
-            )
-            ButtonPrimaryYellow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                title = stringResource(R.string.ManageAccount_RecoveryPhraseBackup),
-                onClick = {
-                    navController.popBackStack()
-                    navController.slideFromRight(
-                        R.id.mainFragment_to_backupKeyFragment,
-                        BackupKeyModule.prepareParams(account)
-                    )
-                }
-            )
-        }
+        )
     }
 }

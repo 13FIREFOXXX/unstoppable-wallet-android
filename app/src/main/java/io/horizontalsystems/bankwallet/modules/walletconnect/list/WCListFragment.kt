@@ -1,29 +1,24 @@
 package io.horizontalsystems.bankwallet.modules.walletconnect.list
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import android.os.Parcelable
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavController
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.getInput
 import io.horizontalsystems.bankwallet.modules.walletconnect.list.ui.WCSessionsScreen
-import io.horizontalsystems.core.findNavController
+import kotlinx.parcelize.Parcelize
 
-class WCListFragment : BaseFragment() {
+class WCListFragment : BaseComposeFragment() {
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-            setContent {
-                WCSessionsScreen(findNavController())
-            }
-        }
+    @Composable
+    override fun GetContent(navController: NavController) {
+        val input = navController.getInput<Input>()
+        WCSessionsScreen(
+            navController,
+            input?.deepLinkUri
+        )
     }
+
+    @Parcelize
+    data class Input(val deepLinkUri: String) : Parcelable
 }

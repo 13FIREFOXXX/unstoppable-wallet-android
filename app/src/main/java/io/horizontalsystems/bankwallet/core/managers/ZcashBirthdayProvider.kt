@@ -1,22 +1,17 @@
 package io.horizontalsystems.bankwallet.core.managers
 
 import android.content.Context
-import cash.z.ecc.android.sdk.tool.WalletBirthdayTool
-import cash.z.ecc.android.sdk.type.ZcashNetwork
+import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.model.ZcashNetwork
+import kotlinx.coroutines.runBlocking
 
 class ZcashBirthdayProvider(
-        private val context: Context,
-        testMode: Boolean
+    private val context: Context,
 ) {
-    private val network = if (testMode) ZcashNetwork.Testnet else ZcashNetwork.Mainnet
-    fun getNearestBirthdayHeight(birthdayHeight: Int? = null): Int {
-        val walletBirthday = WalletBirthdayTool.loadNearest(context, network, birthdayHeight)
-        return walletBirthday.height
+    fun getLatestCheckpointBlockHeight(): Long {
+        val walletBirthday = runBlocking {
+            BlockHeight.ofLatestCheckpoint(context, ZcashNetwork.Mainnet)
+        }
+        return walletBirthday.value
     }
-
-    @Throws
-    fun validateBirthdayHeight(birthdayHeight: Int) {
-        WalletBirthdayTool.loadNearest(context, network, birthdayHeight)
-    }
-
 }

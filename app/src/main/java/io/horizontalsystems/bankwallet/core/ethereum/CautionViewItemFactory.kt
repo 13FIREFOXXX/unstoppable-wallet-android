@@ -7,8 +7,6 @@ import io.horizontalsystems.bankwallet.core.convertedError
 import io.horizontalsystems.bankwallet.core.providers.Translator
 import io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsError
 import io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsWarning
-import io.horizontalsystems.bankwallet.modules.sendevmtransaction.SendEvmTransactionService
-import io.horizontalsystems.bankwallet.modules.swap.uniswap.UniswapModule
 
 class CautionViewItemFactory(
     private val baseCoinService: EvmCoinService
@@ -26,17 +24,17 @@ class CautionViewItemFactory(
                     CautionViewItem.Type.Warning
                 )
             }
+            FeeSettingsWarning.RiskOfGettingStuckLegacy -> {
+                CautionViewItem(
+                    Translator.getString(R.string.FeeSettings_RiskOfGettingStuckLegacy_Title),
+                    Translator.getString(R.string.FeeSettings_RiskOfGettingStuckLegacy),
+                    CautionViewItem.Type.Warning
+                )
+            }
             FeeSettingsWarning.Overpricing -> {
                 CautionViewItem(
                     Translator.getString(R.string.FeeSettings_Overpricing_Title),
                     Translator.getString(R.string.FeeSettings_Overpricing),
-                    CautionViewItem.Type.Warning
-                )
-            }
-            UniswapModule.UniswapWarnings.PriceImpactWarning -> {
-                CautionViewItem(
-                    Translator.getString(R.string.Swap_PriceImpact),
-                    Translator.getString(R.string.Swap_PriceImpactTooHigh),
                     CautionViewItem.Type.Warning
                 )
             }
@@ -52,20 +50,20 @@ class CautionViewItemFactory(
 
     private fun cautionViewItem(error: Throwable): CautionViewItem {
         return when (error) {
-            FeeSettingsError.LowMaxFee -> {
-                CautionViewItem(
-                    Translator.getString(R.string.EthereumTransaction_Error_LowerThanBaseGasLimit_Title),
-                    Translator.getString(R.string.EthereumTransaction_Error_LowerThanBaseGasLimit),
-                    CautionViewItem.Type.Error
-                )
-            }
             FeeSettingsError.InsufficientBalance -> {
                 CautionViewItem(
                     Translator.getString(R.string.EthereumTransaction_Error_InsufficientBalance_Title),
                     Translator.getString(
                         R.string.EthereumTransaction_Error_InsufficientBalanceForFee,
-                        baseCoinService.platformCoin.coin.code
+                        baseCoinService.token.coin.code
                     ),
+                    CautionViewItem.Type.Error
+                )
+            }
+            FeeSettingsError.UsedNonce -> {
+                CautionViewItem(
+                    Translator.getString(R.string.SendEvmSettings_Error_NonceUsed_Title),
+                    Translator.getString(R.string.SendEvmSettings_Error_NonceUsed),
                     CautionViewItem.Type.Error
                 )
             }
@@ -78,22 +76,21 @@ class CautionViewItemFactory(
 
     private fun convertError(error: Throwable): Pair<String, String> =
         when (val convertedError = error.convertedError) {
-            is SendEvmTransactionService.TransactionError.InsufficientBalance -> {
-                Pair(
-                    Translator.getString(R.string.EthereumTransaction_Error_Title),
-                    Translator.getString(
-                        R.string.EthereumTransaction_Error_InsufficientBalance,
-                        baseCoinService.coinValue(convertedError.requiredBalance).getFormatted()
-                    )
-                )
-            }
-            is EvmError.InsufficientBalanceWithFee,
-            is EvmError.ExecutionReverted -> {
+            is EvmError.InsufficientBalanceWithFee -> {
                 Pair(
                     Translator.getString(R.string.EthereumTransaction_Error_Title),
                     Translator.getString(
                         R.string.EthereumTransaction_Error_InsufficientBalanceForFee,
-                        baseCoinService.platformCoin.code
+                        baseCoinService.token.coin.code
+                    )
+                )
+            }
+            is EvmError.ExecutionReverted -> {
+                Pair(
+                    Translator.getString(R.string.EthereumTransaction_Error_Title),
+                    Translator.getString(
+                        R.string.EthereumTransaction_Error_ExecutionReverted,
+                        convertedError.message ?: ""
                     )
                 )
             }
@@ -102,7 +99,7 @@ class CautionViewItemFactory(
                     Translator.getString(R.string.EthereumTransaction_Error_CannotEstimate_Title),
                     Translator.getString(
                         R.string.EthereumTransaction_Error_CannotEstimate,
-                        baseCoinService.platformCoin.code
+                        baseCoinService.token.coin.code
                     )
                 )
             }

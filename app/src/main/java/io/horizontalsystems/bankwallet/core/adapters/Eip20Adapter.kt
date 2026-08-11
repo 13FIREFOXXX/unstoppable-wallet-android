@@ -6,6 +6,7 @@ import io.horizontalsystems.bankwallet.core.App
 import io.horizontalsystems.bankwallet.core.BalanceData
 import io.horizontalsystems.bankwallet.core.ICoinManager
 import io.horizontalsystems.bankwallet.core.managers.EvmKitWrapper
+import io.horizontalsystems.bankwallet.core.managers.EvmLabelManager
 import io.horizontalsystems.bankwallet.entities.Wallet
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
 import io.horizontalsystems.erc20kit.core.Erc20Kit
@@ -14,7 +15,7 @@ import io.horizontalsystems.ethereumkit.models.Address
 import io.horizontalsystems.ethereumkit.models.Chain
 import io.horizontalsystems.ethereumkit.models.DefaultBlockParameter
 import io.horizontalsystems.ethereumkit.models.TransactionData
-import io.horizontalsystems.marketkit.models.PlatformCoin
+import io.horizontalsystems.marketkit.models.Token
 import io.reactivex.Flowable
 import io.reactivex.Single
 import java.math.BigDecimal
@@ -24,12 +25,13 @@ class Eip20Adapter(
     context: Context,
     evmKitWrapper: EvmKitWrapper,
     contractAddress: String,
-    baseCoin: PlatformCoin,
+    baseToken: Token,
     coinManager: ICoinManager,
-    wallet: Wallet
+    wallet: Wallet,
+    evmLabelManager: EvmLabelManager
 ) : BaseEvmAdapter(evmKitWrapper, wallet.decimal, coinManager) {
 
-    private val transactionConverter = EvmTransactionConverter(coinManager, evmKit, wallet.transactionSource, baseCoin)
+    private val transactionConverter = EvmTransactionConverter(coinManager, evmKitWrapper, wallet.transactionSource, baseToken, evmLabelManager)
 
     private val contractAddress: Address = Address(contractAddress)
     val eip20Kit: Erc20Kit = Erc20Kit.getInstance(context, this.evmKit, this.contractAddress)
@@ -67,8 +69,9 @@ class Eip20Adapter(
 
     // ISendEthereumAdapter
 
-    override fun getTransactionData(amount: BigInteger, address: Address): TransactionData {
-        return eip20Kit.buildTransferTransactionData(address, amount)
+    override fun getTransactionData(amount: BigDecimal, address: Address): TransactionData {
+        val amountBigInt = amount.movePointRight(decimal).toBigInteger()
+        return eip20Kit.buildTransferTransactionData(address, amountBigInt)
     }
 
     private fun convertToAdapterState(syncState: SyncState): AdapterState = when (syncState) {
@@ -84,12 +87,31 @@ class Eip20Adapter(
                 }
     }
 
+    fun buildRevokeTransactionData(spenderAddress: Address): TransactionData {
+        return eip20Kit.buildApproveTransactionData(spenderAddress, BigInteger.ZERO)
+    }
+
+    fun buildApproveTransactionData(spenderAddress: Address, amount: BigDecimal): TransactionData {
+        val amountBigInt = amount.movePointRight(decimal).toBigInteger()
+        return eip20Kit.buildApproveTransactionData(spenderAddress, amountBigInt)
+    }
+
+    fun buildApproveUnlimitedTransactionData(spenderAddress: Address): TransactionData {
+        val max = BigInteger.ONE.shiftLeft(256).subtract(BigInteger.ONE)
+        return eip20Kit.buildApproveTransactionData(spenderAddress, max)
+    }
+
     companion object {
-        fun clear(walletId: String, testMode: Boolean) {
-            val networkTypes = when {
-                testMode -> listOf(Chain.EthereumRopsten)
-                else -> listOf(Chain.Ethereum, Chain.BinanceSmartChain)
-            }
+        fun clear(walletId: String) {
+            val networkTypes = listOf(
+                Chain.Ethereum,
+                Chain.BinanceSmartChain,
+                Chain.Polygon,
+                Chain.Avalanche,
+                Chain.Optimism,
+                Chain.ArbitrumOne,
+                Chain.Gnosis,
+            )
 
             networkTypes.forEach {
                 Erc20Kit.clear(App.instance, it, walletId)

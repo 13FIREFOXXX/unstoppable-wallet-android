@@ -1,25 +1,33 @@
 package io.horizontalsystems.bankwallet.core
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Parcelable
-import android.view.View
 import android.widget.ImageView
-import androidx.annotation.CheckResult
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
 import coil.load
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.entities.CustomToken
-import io.horizontalsystems.bankwallet.entities.label
 import io.horizontalsystems.bankwallet.modules.market.ImageSource
+import io.horizontalsystems.bankwallet.modules.market.topplatforms.Platform
 import io.horizontalsystems.ethereumkit.core.toRawHexString
+import io.horizontalsystems.hdwalletkit.Language
 import io.horizontalsystems.hodler.LockTimeInterval
-import io.horizontalsystems.marketkit.models.*
-import io.horizontalsystems.views.SingleClickListener
-import io.reactivex.Flowable
-import io.reactivex.Observable
-import io.reactivex.Single
-import io.reactivex.disposables.Disposable
-import io.reactivex.schedulers.Schedulers
-import java.util.*
+import io.horizontalsystems.marketkit.models.CoinCategory
+import io.horizontalsystems.marketkit.models.CoinInvestment
+import io.horizontalsystems.marketkit.models.CoinTreasury
+import io.horizontalsystems.marketkit.models.FullCoin
+import kotlinx.coroutines.delay
+import java.util.Locale
+import java.util.Optional
 
 val <T> Optional<T>.orNull: T?
     get() = when {
@@ -27,88 +35,67 @@ val <T> Optional<T>.orNull: T?
         else -> null
     }
 
-val Coin.isCustom: Boolean get() = uid.startsWith(CustomToken.uidPrefix)
+val Platform.iconUrl: String
+    get() = "https://cdn.blocksdecoded.com/blockchain-icons/32px/$uid@3x.png"
 
-val Coin.iconUrl: String
-    get() = "https://markets.nyc3.digitaloceanspaces.com/coin-icons/$uid@3x.png"
+val String.coinIconUrl: String
+    get() = "https://cdn.blocksdecoded.com/coin-icons/32px/$this@3x.png"
+
+val String.fiatIconUrl: String
+    get()= "https://cdn.blocksdecoded.com/fiat-icons/$this@3x.png"
 
 val CoinCategory.imageUrl: String
-    get() = "https://markets.nyc3.digitaloceanspaces.com/category-icons/$uid@3x.png"
+    get() = "https://cdn.blocksdecoded.com/category-icons/$uid@3x.png"
 
 val CoinInvestment.Fund.logoUrl: String
-    get() = "https://markets.nyc3.digitaloceanspaces.com/fund-icons/$uid@3x.png"
+    get() = "https://cdn.blocksdecoded.com/fund-icons/$uid@3x.png"
 
 val CoinTreasury.logoUrl: String
-    get() = "https://markets.nyc3.digitaloceanspaces.com/treasury-icons/$fundUid@3x.png"
+    get() = "https://cdn.blocksdecoded.com/treasury-icons/$fundUid@3x.png"
 
-val Auditor.logoUrl: String
-    get() = "https://markets.nyc3.digitaloceanspaces.com/auditor-icons/$name@3x.png"
-
-val FullCoin.iconPlaceholder: Int
-    get() = if (platforms.size == 1) {
-        platforms.first().coinType.iconPlaceholder
-    } else {
-        R.drawable.coin_placeholder
-    }
-
-fun List<FullCoin>.sortedByFilter(filter: String, enabled: (FullCoin) -> Boolean): List<FullCoin> {
-    var comparator: Comparator<FullCoin> = compareByDescending {
-        enabled.invoke(it)
-    }
-    if (filter.isNotBlank()) {
-        val lowercasedFilter = filter.lowercase()
-        comparator = comparator
-            .thenByDescending {
-                it.coin.code.lowercase() == lowercasedFilter
-            }.thenByDescending {
-                it.coin.code.lowercase().startsWith(lowercasedFilter)
-            }.thenByDescending {
-                it.coin.name.lowercase().startsWith(lowercasedFilter)
-            }
-    }
-    comparator = comparator.thenBy {
+fun List<FullCoin>.sortedByFilter(filter: String): List<FullCoin> {
+    val baseComparator = compareBy<FullCoin> {
         it.coin.marketCapRank ?: Int.MAX_VALUE
-    }
-    comparator = comparator.thenBy {
+    }.thenBy {
         it.coin.name.lowercase(Locale.ENGLISH)
+    }
+    val comparator = if (filter.isNotBlank()) {
+        val lowercasedFilter = filter.lowercase()
+        compareByDescending<FullCoin> {
+            it.coin.code.lowercase() == lowercasedFilter
+        }.thenByDescending {
+            it.coin.code.lowercase().startsWith(lowercasedFilter)
+        }.thenByDescending {
+            it.coin.name.lowercase().startsWith(lowercasedFilter)
+        }.thenComparing(baseComparator)
+    } else {
+        baseComparator
     }
 
     return sortedWith(comparator)
 }
 
-val CoinType.iconPlaceholder: Int
+val Language.displayNameStringRes: Int
     get() = when (this) {
-        is CoinType.Erc20 -> R.drawable.erc20
-        is CoinType.Bep2 -> R.drawable.bep2
-        is CoinType.Bep20 -> R.drawable.bep20
-        else -> R.drawable.coin_placeholder
-    }
-
-val FullCoin.typeLabel: String?
-    get() = if (platforms.size == 1) {
-        platforms.first().coinType.label
-    } else {
-        null
-    }
-
-val CoinType.blockchainLogo: Int
-    get() = when (this) {
-        CoinType.Bitcoin -> R.drawable.logo_bitcoin_24
-        CoinType.Ethereum -> R.drawable.logo_ethereum_24
-        CoinType.BitcoinCash -> R.drawable.logo_bitcoincash_24
-        CoinType.Dash -> R.drawable.logo_dash_24
-        CoinType.BinanceSmartChain -> R.drawable.logo_binancesmartchain_24
-        is CoinType.Bep2 -> R.drawable.logo_bep2_24
-        CoinType.Litecoin -> R.drawable.logo_litecoin_24
-        CoinType.Zcash -> R.drawable.logo_zcash_24
-        else -> R.drawable.coin_placeholder
+        Language.English -> R.string.Language_English
+        Language.Japanese -> R.string.Language_Japanese
+        Language.Korean -> R.string.Language_Korean
+        Language.Spanish -> R.string.Language_Spanish
+        Language.SimplifiedChinese -> R.string.Language_SimplifiedChinese
+        Language.TraditionalChinese -> R.string.Language_TraditionalChinese
+        Language.French -> R.string.Language_French
+        Language.Italian -> R.string.Language_Italian
+        Language.Czech -> R.string.Language_Czech
+        Language.Portuguese -> R.string.Language_Portuguese
     }
 
 // ImageView
 
-fun ImageView.setRemoteImage(url: String, placeholder: Int = R.drawable.ic_placeholder) {
+fun ImageView.setRemoteImage(url: String, placeholder: Int? = R.drawable.ic_placeholder) {
     load(url) {
-        error(placeholder)
+        if (placeholder != null) {
+            error(placeholder)
+        }
     }
 }
 
@@ -117,17 +104,6 @@ fun ImageView.setImage(imageSource: ImageSource) {
         is ImageSource.Local -> setImageResource(imageSource.resId)
         is ImageSource.Remote -> setRemoteImage(imageSource.url, imageSource.placeholder)
     }
-}
-
-// View
-
-fun View.setOnSingleClickListener(l: ((v: View) -> Unit)) {
-    this.setOnClickListener(
-        object : SingleClickListener() {
-            override fun onSingleClick(v: View) {
-                l.invoke(v)
-            }
-        })
 }
 
 // String
@@ -166,47 +142,97 @@ fun LockTimeInterval?.stringResId(): Int {
     }
 }
 
-@CheckResult
-fun <T> Observable<T>.subscribeIO(onNext: (t: T) -> Unit): Disposable {
-    return this
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .subscribe(onNext)
+fun String.shorten(): String {
+    val prefixes = listOf("0x", "bc", "bnb", "ltc", "bitcoincash:", "ecash:", "xpub", "ypub", "zpub")
+
+    var prefix = ""
+    for (p in prefixes) {
+        if (this.startsWith(p)) {
+            prefix = p
+            break
+        }
+    }
+
+    val withoutPrefix = this.removePrefix(prefix)
+
+    val characters = 4
+    return if (withoutPrefix.length > characters * 2)
+        prefix + withoutPrefix.take(characters) + "..." + withoutPrefix.takeLast(characters)
+    else
+        this
 }
 
-@CheckResult
-fun <T> Observable<T>.subscribeIO(onSuccess: (t: T) -> Unit, onError: (e: Throwable) -> Unit): Disposable {
-    return this
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .subscribe(onSuccess, onError)
+//Compose Animated Navigation
+
+fun NavGraphBuilder.composablePage(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable AnimatedVisibilityScope.(NavBackStackEntry) -> Unit,
+) {
+    composable(
+        route = route,
+        arguments = arguments,
+        enterTransition = {
+            slideIntoContainer(
+                AnimatedContentTransitionScope.SlideDirection.Left,
+                animationSpec = tween(300)
+            )
+        },
+        popExitTransition = {
+            slideOutOfContainer(
+                AnimatedContentTransitionScope.SlideDirection.Right,
+                animationSpec = tween(300)
+            )
+        },
+        popEnterTransition = { null },
+        content = content
+    )
 }
 
-@CheckResult
-fun <T> Flowable<T>.subscribeIO(onNext: (t: T) -> Unit): Disposable {
-    return this
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .subscribe(onNext)
+fun NavGraphBuilder.composablePopup(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable AnimatedVisibilityScope.(NavBackStackEntry) -> Unit
+) {
+    composable(
+        route,
+        arguments = arguments,
+        enterTransition = {
+            slideIntoContainer(
+                AnimatedContentTransitionScope.SlideDirection.Up,
+                animationSpec = tween(250)
+            )
+        },
+        popExitTransition = {
+            slideOutOfContainer(
+                AnimatedContentTransitionScope.SlideDirection.Down,
+                animationSpec = tween(250)
+            )
+        },
+        content = content
+    )
 }
 
-@CheckResult
-fun <T> Single<T>.subscribeIO(onSuccess: (t: T) -> Unit, onError: (e: Throwable) -> Unit): Disposable {
-    return this
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .subscribe(onSuccess, onError)
+suspend fun <T> retryWhen(
+    times: Int,
+    predicate: suspend (cause: Throwable) -> Boolean,
+    block: suspend () -> T
+): T {
+    repeat(times - 1) {
+        try {
+            return block()
+        } catch (e: Throwable) {
+            if (!predicate(e)) {
+                throw e
+            }
+        }
+        delay(1000)
+    }
+    return block()
 }
 
-@CheckResult
-fun <T> Single<T>.subscribeIO(onSuccess: (t: T) -> Unit): Disposable {
-    return this
-        .subscribeOn(Schedulers.io())
-        .observeOn(Schedulers.io())
-        .subscribe(onSuccess)
-}
-
-fun String.shortenedAddress(characters: Int = 6) = when {
-    length <= characters * 2 + 4 -> this
-    else -> take(characters) + "..." + takeLast(characters)
+fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -1,75 +1,48 @@
 package io.horizontalsystems.bankwallet.modules.market.search
 
-import io.horizontalsystems.bankwallet.core.managers.MarketFavoritesManager
-import io.horizontalsystems.bankwallet.core.subscribeIO
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.CoinItem
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.DataState
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.DataState.Discovery
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.DataState.SearchResult
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.DiscoveryItem.Category
-import io.horizontalsystems.bankwallet.modules.market.search.MarketSearchModule.DiscoveryItem.TopCoins
-import io.horizontalsystems.marketkit.MarketKit
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.subjects.BehaviorSubject
+import io.horizontalsystems.bankwallet.core.managers.MarketKitWrapper
+import io.horizontalsystems.marketkit.models.FullCoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
-class MarketSearchService(
-    private val marketKit: MarketKit,
-    private val marketFavoritesManager: MarketFavoritesManager,
-) {
-    private val disposables = CompositeDisposable()
-    private var filter = ""
+class MarketSearchService(private val marketKit: MarketKitWrapper) {
+    private var query: String = ""
+    private var results: List<FullCoin> = listOf()
 
-    private val discoveryItems by lazy {
-        val discoveryItems: MutableList<MarketSearchModule.DiscoveryItem> = mutableListOf(TopCoins)
+    private val _stateFlow = MutableStateFlow(
+        State(
+            results = results,
+            query = query
+        )
+    )
+    val stateFlow: StateFlow<State>
+        get() = _stateFlow.asStateFlow()
 
-        marketKit.coinCategories().forEach {
-            discoveryItems.add(Category(it))
+    private fun emitState() {
+        _stateFlow.update {
+            State(
+                results = results,
+                query = query
+            )
         }
-
-        discoveryItems
     }
 
-    val stateObservable: BehaviorSubject<DataState> =
-        BehaviorSubject.createDefault(Discovery(discoveryItems))
+    fun setQuery(query: String) {
+        this.query = query
 
-    init {
-        marketFavoritesManager.dataUpdatedAsync
-            .subscribeIO {
-                syncState()
-            }.let {
-                disposables.add(it)
-            }
+        refreshResults()
+        emitState()
     }
 
-    private fun syncState() {
-        if (filter.isBlank()) {
-            stateObservable.onNext(Discovery(discoveryItems))
+    private fun refreshResults() {
+        results = if (query.isBlank()) {
+            listOf()
         } else {
-            stateObservable.onNext(SearchResult(getCoinItems(filter)))
+            marketKit.fullCoins(query)
         }
     }
 
-    private fun getCoinItems(filter: String): List<CoinItem> {
-        return marketKit.fullCoins(filter).map {
-            CoinItem(it, marketFavoritesManager.isCoinInFavorites(it.coin.uid))
-        }
-    }
-
-    fun unFavorite(coinUid: String) {
-        marketFavoritesManager.remove(coinUid)
-    }
-
-    fun favorite(coinUid: String) {
-        marketFavoritesManager.add(coinUid)
-    }
-
-    fun setFilter(filter: String) {
-        this.filter = filter
-        syncState()
-    }
-
-    fun stop() {
-        disposables.clear()
-    }
-
+    data class State(val results: List<FullCoin>, val query: String)
 }

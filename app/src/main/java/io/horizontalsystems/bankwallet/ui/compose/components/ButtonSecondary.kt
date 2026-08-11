@@ -2,31 +2,41 @@ package io.horizontalsystems.bankwallet.ui.compose.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Indication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.*
-import androidx.compose.material.ripple.rememberRipple
+import androidx.compose.material.Button
+import androidx.compose.material.ButtonColors
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.Icon
+import androidx.compose.material.ProvideTextStyle
+import androidx.compose.material.Surface
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.Select
 import io.horizontalsystems.bankwallet.ui.compose.WithTranslatableTitle
+import io.horizontalsystems.bankwallet.ui.compose.components.SecondaryButtonDefaults.buttonColors
 
 @Composable
 fun ButtonSecondaryDefault(
@@ -34,24 +44,44 @@ fun ButtonSecondaryDefault(
     title: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    ellipsis: Ellipsis = Ellipsis.End
 ) {
     ButtonSecondary(
         modifier = modifier,
         onClick = onClick,
-        colors = ButtonDefaults.textButtonColors(
-            backgroundColor = ComposeAppTheme.colors.steel20,
-            contentColor = ComposeAppTheme.colors.oz
+        content = {
+            if (enabled) {
+                captionSB_leah(text = title, maxLines = 1)
+            } else {
+                captionSB_grey50(text = title, maxLines = 1)
+            }
+        },
+        enabled = enabled
+    )
+}
+
+@Composable
+fun ButtonSecondaryYellow(
+    modifier: Modifier = Modifier,
+    title: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    ButtonSecondary(
+        modifier = modifier,
+        onClick = onClick,
+        buttonColors = ButtonPrimaryDefaults.textButtonColors(
+            backgroundColor = ComposeAppTheme.colors.yellowD,
+            contentColor = ComposeAppTheme.colors.dark,
+            disabledBackgroundColor = ComposeAppTheme.colors.blade,
+            disabledContentColor = ComposeAppTheme.colors.andy,
         ),
         content = {
-            when (ellipsis) {
-                Ellipsis.End -> Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                is Ellipsis.Middle -> Text(
-                    truncateIfNeeded(title, ellipsis.characterCount),
-                    maxLines = 1,
-                    overflow = TextOverflow.Visible
-                )
-            }
+            Text(
+                title,
+                maxLines = 1,
+                style = ComposeAppTheme.typography.captionSB,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         enabled = enabled
     )
@@ -61,30 +91,32 @@ fun ButtonSecondaryDefault(
 fun ButtonSecondaryWithIcon(
     modifier: Modifier = Modifier,
     title: String,
-    @DrawableRes iconRight: Int? = null,
+    iconRight: Painter,
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
     ButtonSecondary(
         modifier = modifier,
         onClick = onClick,
-        colors = ButtonDefaults.textButtonColors(
-            backgroundColor = ComposeAppTheme.colors.steel20,
-            contentColor = ComposeAppTheme.colors.oz
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 8.dp,
         ),
         content = {
-            if (iconRight != null) {
-                Row {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(
-                        modifier = Modifier.padding(start = 4.dp),
-                        painter = painterResource(id = iconRight),
-                        contentDescription = null,
-                        tint = ComposeAppTheme.colors.grey
-                    )
-                }
-            } else {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                captionSB_leah(
+                    text = title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    modifier = Modifier.padding(start = 2.dp),
+                    painter = iconRight,
+                    contentDescription = null,
+                    tint = ComposeAppTheme.colors.leah
+                )
             }
         },
         enabled = enabled
@@ -99,24 +131,26 @@ fun ButtonSecondaryTransparent(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val textColor = if (isPressed) ComposeAppTheme.colors.grey else ComposeAppTheme.colors.oz
 
     ButtonSecondary(
         modifier = modifier,
         onClick = onClick,
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = textColor
+        buttonColors = buttonColors(
+            backgroundColor = ComposeAppTheme.colors.transparent,
+            contentColor = ComposeAppTheme.colors.leah,
+            disabledBackgroundColor = ComposeAppTheme.colors.transparent,
+            disabledContentColor = ComposeAppTheme.colors.andy,
         ),
         content = {
             if (iconRight != null) {
-                Row {
+                Row (
+                    verticalAlignment = Alignment.CenterVertically
+                ){
                     Text(
-                        title,
+                        text = title,
                         maxLines = 1,
+                        style = ComposeAppTheme.typography.captionSB,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Icon(
                         modifier = Modifier.padding(start = 4.dp),
@@ -126,62 +160,22 @@ fun ButtonSecondaryTransparent(
                     )
                 }
             } else {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        interactionSource = interactionSource,
-        indication = null,
-        enabled = enabled
-    )
-}
-
-@Composable
-fun ButtonSecondaryToggle(
-    toggleIndicators: List<ToggleIndicator>,
-    modifier: Modifier = Modifier,
-    title: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true
-) {
-    ButtonSecondary(
-        modifier = modifier,
-        onClick = onClick,
-        colors = ButtonDefaults.textButtonColors(
-            backgroundColor = ComposeAppTheme.colors.steel20,
-            contentColor = ComposeAppTheme.colors.oz
-        ),
-        content = {
-            Row(
-                modifier = Modifier.height(IntrinsicSize.Max),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Column(
-                    modifier = Modifier
-                        .height(16.dp)
-                        .padding(start = 12.dp),
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    toggleIndicators.forEach { indicator ->
-                        Box(
-                            modifier = Modifier
-                                .size(3.dp)
-                                .clip(CircleShape)
-                                .background(if (indicator.enabled) ComposeAppTheme.colors.jacob else ComposeAppTheme.colors.grey)
-                        )
-                    }
-                }
+                Text(
+                    text = title,
+                    maxLines = 1,
+                    style = ComposeAppTheme.typography.captionSB,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         },
         enabled = enabled
     )
 }
-
 
 @Composable
 fun <T : WithTranslatableTitle> ButtonSecondaryToggle(
-    select: Select<T>,
     modifier: Modifier = Modifier,
+    select: Select<T>,
     onSelect: (T) -> Unit,
     enabled: Boolean = true
 ) {
@@ -194,16 +188,17 @@ fun <T : WithTranslatableTitle> ButtonSecondaryToggle(
 
             onSelect(options[nextSelectedItemIndex])
         },
-        colors = ButtonDefaults.textButtonColors(
-            backgroundColor = ComposeAppTheme.colors.steel20,
-            contentColor = ComposeAppTheme.colors.oz
-        ),
         content = {
             Row(
                 modifier = Modifier.height(IntrinsicSize.Max),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(select.selected.title.getString(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = select.selected.title.getString(),
+                    maxLines = 1,
+                    style = ComposeAppTheme.typography.captionSB,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Column(
                     modifier = Modifier
                         .height(16.dp)
@@ -232,53 +227,36 @@ fun ButtonSecondary(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    indication: Indication? = rememberRipple(),
     shape: Shape = RoundedCornerShape(14.dp),
     border: BorderStroke? = null,
-    colors: ButtonColors = SecondaryButtonDefaults.textButtonColors(),
+    buttonColors: ButtonColors = buttonColors(),
     contentPadding: PaddingValues = SecondaryButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit
 ) {
-    val contentColor by colors.contentColor(enabled)
     Surface(
         modifier = modifier,
         shape = shape,
-        color = colors.backgroundColor(enabled).value,
-        contentColor = contentColor.copy(alpha = 1f),
+        color = buttonColors.backgroundColor(enabled).value,
+        contentColor = buttonColors.contentColor(enabled).value,
         border = border,
-        elevation = 0.dp,
         onClick = onClick,
         enabled = enabled,
-        role = Role.Button,
-        interactionSource = interactionSource,
-        indication = indication
     ) {
-        CompositionLocalProvider(LocalContentAlpha provides contentColor.alpha) {
-            ProvideTextStyle(
-                value = ComposeAppTheme.typography.subhead1
-            ) {
-                Row(
-                    Modifier
-                        .defaultMinSize(
-                            minWidth = SecondaryButtonDefaults.MinWidth,
-                            minHeight = SecondaryButtonDefaults.MinHeight
-                        )
-                        .padding(contentPadding),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = content
-                )
-            }
+        ProvideTextStyle(
+            value = ComposeAppTheme.typography.captionSB
+        ) {
+            Row(
+                Modifier
+                    .defaultMinSize(
+                        minWidth = SecondaryButtonDefaults.MinWidth,
+                        minHeight = SecondaryButtonDefaults.MinHeight
+                    )
+                    .padding(contentPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
         }
-    }
-}
-
-private fun truncateIfNeeded(title: String, characterCount: Int): String {
-    return if (title.length > characterCount * 2) {
-        "${title.take(characterCount)}...${title.takeLast(characterCount)}"
-    } else {
-        title
     }
 }
 
@@ -287,7 +265,7 @@ object SecondaryButtonDefaults {
 
     val ContentPadding = PaddingValues(
         start = ButtonHorizontalPadding,
-        end = ButtonHorizontalPadding
+        end = ButtonHorizontalPadding,
     )
 
 
@@ -304,22 +282,15 @@ object SecondaryButtonDefaults {
     val MinHeight = 28.dp
 
     @Composable
-    fun textButtonColors(
-        backgroundColor: Color = ComposeAppTheme.colors.transparent,
-        contentColor: Color = ComposeAppTheme.colors.claude,
-        disabledBackgroundColor: Color = ComposeAppTheme.colors.steel20,
-        disabledContentColor: Color = ComposeAppTheme.colors.grey50,
-    ): ButtonColors = DefaultButtonColors(
+    fun buttonColors(
+        backgroundColor: Color = ComposeAppTheme.colors.blade,
+        contentColor: Color = ComposeAppTheme.colors.leah,
+        disabledBackgroundColor: Color = ComposeAppTheme.colors.blade,
+        disabledContentColor: Color = ComposeAppTheme.colors.andy,
+    ): ButtonColors = HsButtonColors(
         backgroundColor = backgroundColor,
         contentColor = contentColor,
         disabledBackgroundColor = disabledBackgroundColor,
-        disabledContentColor = disabledContentColor
+        disabledContentColor = disabledContentColor,
     )
-}
-
-class ToggleIndicator(val enabled: Boolean)
-
-sealed class Ellipsis {
-    object End : Ellipsis()
-    class Middle(val characterCount: Int = 5) : Ellipsis()
 }

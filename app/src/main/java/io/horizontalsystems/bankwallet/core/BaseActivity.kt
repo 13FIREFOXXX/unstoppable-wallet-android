@@ -1,21 +1,25 @@
 package io.horizontalsystems.bankwallet.core
 
+import android.content.Context
 import android.os.Bundle
-import android.view.inputmethod.InputMethodManager
-import androidx.navigation.NavController
-import androidx.navigation.NavDestination
-import io.horizontalsystems.core.CoreActivity
-import io.horizontalsystems.core.hideKeyboard
+import android.view.View
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.core.CoreApp
 
-abstract class BaseActivity : CoreActivity(), NavController.OnDestinationChangedListener {
+abstract class BaseActivity : AppCompatActivity() {
 
-    protected fun hideSoftKeyboard() {
-        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(currentFocus?.windowToken, 0)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.decorView.layoutDirection = if (CoreApp.instance.isLocaleRTL()) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        //make bottom gesture navigation bar color same as bottom navigation bar
+        window.navigationBarColor = ContextCompat.getColor(this, R.color.blade)
     }
 
-    // NavController Listener
-
-    override fun onDestinationChanged(controller: NavController, destination: NavDestination, arguments: Bundle?) {
-        currentFocus?.hideKeyboard(this)
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CoreApp.instance.localeAwareContext(newBase))
     }
 }

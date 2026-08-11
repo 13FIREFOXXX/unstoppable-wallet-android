@@ -10,10 +10,16 @@ import androidx.constraintlayout.widget.ConstraintSet.TOP
 import androidx.core.text.getSpans
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
-import com.squareup.picasso.Callback
-import com.squareup.picasso.Picasso
-import io.horizontalsystems.bankwallet.databinding.*
-import io.horizontalsystems.views.helpers.LayoutHelper
+import coil.load
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownFooterBinding
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownH1Binding
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownH2Binding
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownH3Binding
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownImageBinding
+import io.horizontalsystems.bankwallet.databinding.ViewHolderMarkdownParagraphBinding
+import io.horizontalsystems.bankwallet.ui.helpers.LayoutHelper
 import org.apache.commons.io.FilenameUtils
 import java.net.URL
 
@@ -21,9 +27,13 @@ abstract class MarkdownBlockViewHolder(itemView: View) : RecyclerView.ViewHolder
     abstract fun bind(item: MarkdownBlock)
 }
 
-class ViewHolderFooter(binding: ViewHolderMarkdownFooterBinding) :
+class ViewHolderFooter(private val binding: ViewHolderMarkdownFooterBinding) :
     MarkdownBlockViewHolder(binding.root) {
-    override fun bind(item: MarkdownBlock) {}
+    override fun bind(item: MarkdownBlock) {
+        if (item !is MarkdownBlock.Footer) return
+
+        binding.h1.text = item.text
+    }
 }
 
 class ViewHolderH1(private val binding: ViewHolderMarkdownH1Binding) :
@@ -76,12 +86,14 @@ class ViewHolderImage(private val binding: ViewHolderMarkdownImageBinding) :
             binding.imageCaption.text = item.title
         }
 
-        Picasso.get().load(item.destination)
-            .into(binding.image, object : Callback.EmptyCallback() {
-                override fun onSuccess() {
+        binding.image.load(item.destination) {
+            listener(object : ImageRequest.Listener {
+                override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                    super.onSuccess(request, result)
                     binding.placeholder.isVisible = false
                 }
             })
+        }
     }
 
     private fun setConstraints(destination: String, mainImage: Boolean) {

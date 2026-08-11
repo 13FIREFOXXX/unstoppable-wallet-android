@@ -1,21 +1,32 @@
 package io.horizontalsystems.bankwallet.modules.market.favorites
 
 import io.horizontalsystems.bankwallet.core.ILocalStorage
-import io.horizontalsystems.bankwallet.modules.market.MarketField
-import io.horizontalsystems.bankwallet.modules.market.SortingField
-import io.horizontalsystems.bankwallet.modules.market.list.IMarketListMenu
+import io.horizontalsystems.bankwallet.modules.market.TimeDuration
+import io.horizontalsystems.bankwallet.widgets.MarketWidgetManager
 
-class MarketFavoritesMenuService(private val localStorage: ILocalStorage): IMarketListMenu {
+class MarketFavoritesMenuService(
+    private val localStorage: ILocalStorage,
+    private val marketWidgetManager: MarketWidgetManager
+) {
 
-    override var sortingField: SortingField
-        get() = localStorage.marketFavoritesSortingField ?: SortingField.HighestCap
+    var listSorting: WatchlistSorting
+        get() = localStorage.marketFavoritesSorting ?: WatchlistSorting.Manual
         set(value) {
-            localStorage.marketFavoritesSortingField = value
+            localStorage.marketFavoritesSorting = value
+            marketWidgetManager.updateWatchListWidgets()
         }
 
-    override var marketField: MarketField
-        get() = localStorage.marketFavoritesMarketField ?: MarketField.PriceDiff
+    var timeDuration: TimeDuration
+        get() = localStorage.marketFavoritesPeriod ?: TimeDuration.OneDay
         set(value) {
-            localStorage.marketFavoritesMarketField = value
+            localStorage.marketFavoritesPeriod = value
+            marketWidgetManager.updateWatchListWidgets()
+        }
+
+    var manualSortOrder: List<String>
+        get() = localStorage.marketFavoritesManualSortingOrder
+        set(value) {
+            localStorage.marketFavoritesManualSortingOrder = value
+            marketWidgetManager.updateWatchListWidgets()
         }
 }

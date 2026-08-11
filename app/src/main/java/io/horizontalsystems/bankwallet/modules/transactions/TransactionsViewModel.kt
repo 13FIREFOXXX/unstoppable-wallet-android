@@ -1,85 +1,198 @@
 package io.horizontalsystems.bankwallet.modules.transactions
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.bankwallet.core.ILocalStorage
+import io.horizontalsystems.bankwallet.core.IWalletManager
+import io.horizontalsystems.bankwallet.core.ViewModelUiState
+import io.horizontalsystems.bankwallet.core.badge
+import io.horizontalsystems.bankwallet.core.managers.BalanceHiddenManager
+import io.horizontalsystems.bankwallet.core.managers.TransactionAdapterManager
 import io.horizontalsystems.bankwallet.core.providers.Translator
-import io.horizontalsystems.bankwallet.core.subscribeIO
 import io.horizontalsystems.bankwallet.entities.CurrencyValue
 import io.horizontalsystems.bankwallet.entities.LastBlockInfo
 import io.horizontalsystems.bankwallet.entities.ViewState
+import io.horizontalsystems.bankwallet.entities.Wallet
+import io.horizontalsystems.bankwallet.entities.nft.NftAssetBriefMetadata
+import io.horizontalsystems.bankwallet.entities.nft.NftUid
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
-import io.horizontalsystems.bankwallet.modules.transactionInfo.ColoredValueNew
+import io.horizontalsystems.bankwallet.modules.contacts.model.Contact
+import io.horizontalsystems.bankwallet.modules.transactionInfo.ColoredValue
 import io.horizontalsystems.core.helpers.DateHelper
-import io.reactivex.disposables.CompositeDisposable
-import java.util.*
+import io.horizontalsystems.marketkit.models.Blockchain
+import io.horizontalsystems.marketkit.models.BlockchainType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
+import java.util.Calendar
+import java.util.Date
 
 class TransactionsViewModel(
     private val service: TransactionsService,
-    private val transactionViewItem2Factory: TransactionViewItemFactory
-) : ViewModel() {
+    private val transactionViewItem2Factory: TransactionViewItemFactory,
+    private val balanceHiddenManager: BalanceHiddenManager,
+    private val transactionAdapterManager: TransactionAdapterManager,
+    private val walletManager: IWalletManager,
+    private val transactionFilterService: TransactionFilterService,
+    private val localStorage: ILocalStorage,
+) : ViewModelUiState<TransactionsUiState>() {
 
-    lateinit var tmpItemToShow: TransactionItem
+    var tmpTransactionRecordToShow: TransactionRecord? = null
 
-    val syncingLiveData = MutableLiveData<Boolean>()
-    val filterCoinsLiveData = MutableLiveData<List<Filter<TransactionWallet>>>()
+    val filterResetEnabled = MutableLiveData<Boolean>()
+    val filterTokensLiveData = MutableLiveData<List<Filter<FilterToken?>>>()
     val filterTypesLiveData = MutableLiveData<List<Filter<FilterTransactionType>>>()
-    val transactionList = MutableLiveData<Map<String, List<TransactionViewItem>>>()
-    val viewState = MutableLiveData<ViewState>(ViewState.Loading)
+    val filterBlockchainsLiveData = MutableLiveData<List<Filter<Blockchain?>>>()
+    val filterContactLiveData = MutableLiveData<Contact?>()
+    var filterHideSuspiciousTx = MutableLiveData<Boolean>()
 
-    private val disposables = CompositeDisposable()
+    private var transactionListId: String? = null
+    private var transactions: Map<String, List<TransactionViewItem>>? = null
+    private var viewState: ViewState = ViewState.Loading
+    private var syncing = false
+
+    private var refreshViewItemsJob: Job? = null
 
     init {
-        service.syncingObservable
-            .subscribeIO {
-                syncingLiveData.postValue(it)
-            }
-            .let {
-                disposables.add(it)
-            }
+        viewModelScope.launch(Dispatchers.Default) {
+            service.start()
+        }
 
-        service.typesObservable
-            .subscribeIO { (types, selectedType) ->
-                val filterTypes = types.map {
-                    Filter(it, it == selectedType)
+        viewModelScope.launch(Dispatchers.Default) {
+            transactionAdapterManager.adaptersReadyFlow.collect {
+                handleUpdatedWallets(walletManager.activeWallets)
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            transactionFilterService.stateFlow.collect { state ->
+                val transactionWallets = state.filterTokens.map { filterToken ->
+                    filterToken?.let {
+                        TransactionWallet(it.token, it.source, it.token.badge)
+                    }
                 }
+                val selectedTransactionWallet = state.selectedToken?.let {
+                    TransactionWallet(it.token, it.source, it.token.badge)
+                }
+                service.set(
+                    transactionWallets.filterNotNull(),
+                    selectedTransactionWallet,
+                    state.selectedTransactionType,
+                    state.selectedBlockchain,
+                    state.contact,
+                )
+
+                filterResetEnabled.postValue(state.resetEnabled)
+
+                val types = state.transactionTypes
+                val selectedType = state.selectedTransactionType
+                val filterTypes = types.map { Filter(it, it == selectedType) }
                 filterTypesLiveData.postValue(filterTypes)
-            }
-            .let {
-                disposables.add(it)
-            }
 
-        service.walletsObservable
-            .subscribeIO { (wallets, selected) ->
-                val filterCoins = wallets.map {
-                    Filter(it, it == selected)
+                val blockchains = state.blockchains
+                val selectedBlockchain = state.selectedBlockchain
+                val filterBlockchains = blockchains.map { Filter(it, it == selectedBlockchain) }
+                filterBlockchainsLiveData.postValue(filterBlockchains)
+
+                val filterCoins = state.filterTokens.map {
+                    Filter(it, it == state.selectedToken)
                 }
-                filterCoinsLiveData.postValue(filterCoins)
-            }
-            .let {
-                disposables.add(it)
-            }
+                filterTokensLiveData.postValue(filterCoins)
 
-        service.itemsObservable
-            .subscribeIO { items ->
-                val viewItems = items
-                    .map { transactionViewItem2Factory.convertToViewItemCached(it) }
-                    .groupBy { it.formattedDate }
+                filterContactLiveData.postValue(state.contact)
 
-                transactionList.postValue(viewItems)
-                viewState.postValue(ViewState.Success)
+                if (filterHideSuspiciousTx.value != state.hideSuspiciousTx){
+                    service.reload()
+                }
+                filterHideSuspiciousTx.postValue(state.hideSuspiciousTx)
+
+                transactionListId = selectedTransactionWallet.hashCode().toString() +
+                    state.selectedTransactionType.name +
+                    state.selectedBlockchain?.uid
             }
-            .let {
-                disposables.add(it)
+        }
+
+        viewModelScope.launch {
+            service.syncingObservable.asFlow().collect {
+                syncing = it
+                emitState()
             }
+        }
+
+        viewModelScope.launch {
+            service.itemsFlow.collect { items ->
+                handleUpdatedItems(items)
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            balanceHiddenManager.balanceHiddenFlow.collect {
+                transactionViewItem2Factory.updateCache()
+                handleUpdatedItems(service.itemsFlow.value)
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.Default) {
+            localStorage.amountRoundingEnabledFlow.collect{
+                service.reload()
+            }
+        }
+    }
+
+    private fun handleUpdatedItems(items: List<TransactionItem>) {
+        refreshViewItemsJob?.cancel()
+        refreshViewItemsJob = viewModelScope.launch(Dispatchers.Default) {
+            val viewItems = items
+                .map {
+                    ensureActive()
+                    transactionViewItem2Factory.convertToViewItemCached(it)
+                }
+                .groupBy {
+                    ensureActive()
+                    it.formattedDate
+                }
+
+            transactions = viewItems
+            viewState = ViewState.Success
+
+            ensureActive()
+            emitState()
+        }
+    }
+
+    override fun createState() = TransactionsUiState(
+        transactions = transactions,
+        viewState = viewState,
+        transactionListId = transactionListId,
+        syncing = syncing
+    )
+
+    private fun handleUpdatedWallets(wallets: List<Wallet>) {
+        transactionFilterService.setWallets(wallets)
     }
 
     fun setFilterTransactionType(filterType: FilterTransactionType) {
-        service.setFilterType(filterType)
+        transactionFilterService.setSelectedTransactionType(filterType)
     }
 
-    fun setFilterCoin(w: TransactionWallet?) {
-        service.setFilterCoin(w)
+    fun setFilterToken(w: FilterToken?) {
+        transactionFilterService.setSelectedToken(w)
+    }
+
+    fun onEnterFilterBlockchain(filterBlockchain: Filter<Blockchain?>) {
+        transactionFilterService.setSelectedBlockchain(filterBlockchain.item)
+    }
+
+    fun onEnterContact(contact: Contact?) {
+        transactionFilterService.setContact(contact)
+    }
+
+    fun resetFilters() {
+        transactionFilterService.reset()
     }
 
     fun onBottomReached() {
@@ -95,29 +208,64 @@ class TransactionsViewModel(
     }
 
     fun getTransactionItem(viewItem: TransactionViewItem) = service.getTransactionItem(viewItem.uid)
+
+    fun updateFilterHideSuspiciousTx(checked: Boolean) {
+        transactionFilterService.updateFilterHideSuspiciousTx(checked)
+    }
+
 }
 
 data class TransactionItem(
     val record: TransactionRecord,
     val currencyValue: CurrencyValue?,
-    val lastBlockInfo: LastBlockInfo?
+    val lastBlockInfo: LastBlockInfo?,
+    val nftMetadata: Map<NftUid, NftAssetBriefMetadata>
 ) {
     val createdAt = System.currentTimeMillis()
 }
 
+@Immutable
 data class TransactionViewItem(
     val uid: String,
-    val typeIcon: Int,
-    val progress: Int?,
+    val progress: Float?,
     val title: String,
     val subtitle: String,
-    val primaryValue: ColoredValueNew?,
-    val secondaryValue: ColoredValueNew?,
+    val primaryValue: ColoredValue?,
+    val secondaryValue: ColoredValue?,
     val date: Date,
+    val showAmount: Boolean = true,
     val sentToSelf: Boolean = false,
     val doubleSpend: Boolean = false,
-    val locked: Boolean? = null
+    val spam: Boolean = false,
+    val locked: Boolean? = null,
+    val icon: Icon
 ) {
+
+    sealed class Icon {
+        class ImageResource(val resourceId: Int) : Icon()
+        class Regular(val url: String?, val alternativeUrl: String?, val placeholder: Int?, val rectangle: Boolean = false) : Icon()
+        class Double(val back: Regular, val front: Regular) : Icon()
+        object Failed : Icon()
+        class Platform(blockchainType: BlockchainType) : Icon() {
+            val iconRes = when (blockchainType) {
+                BlockchainType.BinanceSmartChain -> R.drawable.logo_chain_bsc_trx_24
+                BlockchainType.Ethereum -> R.drawable.logo_chain_ethereum_trx_24
+                BlockchainType.Polygon -> R.drawable.logo_chain_polygon_trx_24
+                BlockchainType.Avalanche -> R.drawable.logo_chain_avalanche_trx_24
+                BlockchainType.Optimism -> R.drawable.logo_chain_optimism_trx_24
+                BlockchainType.Base -> R.drawable.logo_chain_base_trx_24
+                BlockchainType.ZkSync -> R.drawable.logo_chain_zksync_trx_32
+                BlockchainType.ArbitrumOne -> R.drawable.logo_chain_arbitrum_one_trx_24
+                BlockchainType.Gnosis -> R.drawable.logo_chain_gnosis_trx_32
+                BlockchainType.Fantom -> R.drawable.logo_chain_fantom_trx_32
+                BlockchainType.Tron -> R.drawable.logo_chain_tron_trx_32
+                BlockchainType.Ton -> R.drawable.logo_chain_ton_trx_32
+                BlockchainType.Stellar -> R.drawable.logo_chain_stellar_trx_32
+                else -> null
+            }
+        }
+    }
+
     val formattedDate = formatDate(date).uppercase()
 
     private fun formatDate(date: Date): String {

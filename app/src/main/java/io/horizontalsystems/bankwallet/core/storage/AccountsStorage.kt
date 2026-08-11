@@ -1,8 +1,6 @@
 package io.horizontalsystems.bankwallet.core.storage
 
 import io.horizontalsystems.bankwallet.core.IAccountsStorage
-import io.horizontalsystems.bankwallet.core.hexToByteArray
-import io.horizontalsystems.bankwallet.core.toRawHexString
 import io.horizontalsystems.bankwallet.entities.Account
 import io.horizontalsystems.bankwallet.entities.AccountOrigin
 import io.horizontalsystems.bankwallet.entities.AccountType
@@ -19,33 +17,59 @@ class AccountsStorage(appDatabase: AppDatabase) : IAccountsStorage {
         // account type codes stored in db
         private const val MNEMONIC = "mnemonic"
         private const val PRIVATE_KEY = "private_key"
+        private const val SECRET_KEY = "secret_key"
         private const val ADDRESS = "address"
+        private const val SOLANA_ADDRESS = "solana_address"
+        private const val TRON_ADDRESS = "tron_address"
+        private const val TON_ADDRESS = "ton_address"
+        private const val STELLAR_ADDRESS = "stellar_address"
+        private const val BITCOIN_ADDRESS = "bitcoin_address"
+        private const val HD_EXTENDED_LEY = "hd_extended_key"
+        private const val MONERO_WATCH_ACCOUNT = "monero_watch_account"
     }
 
-    override var activeAccountId: String?
-        get() = dao.getActiveAccount()?.accountId
-        set(value) {
-            if (value != null) {
-                dao.insertActiveAccount(ActiveAccount(value))
-            } else {
-                dao.deleteActiveAccount()
-            }
+    override fun getActiveAccountId(level: Int): String? {
+        return dao.getActiveAccount(level)?.accountId
+    }
+
+    override fun setActiveAccountId(level: Int, id: String?) {
+        if (id == null) {
+            dao.deleteActiveAccount(level)
+        } else {
+            dao.insertActiveAccount(ActiveAccount(level, id))
         }
+    }
 
     override val isAccountsEmpty: Boolean
         get() = dao.getTotalCount() == 0
 
-    override fun allAccounts(): List<Account> {
-        return dao.getAll()
-                .mapNotNull { record ->
+    override fun allAccounts(accountsMinLevel: Int): List<Account> {
+        return dao.getAll(accountsMinLevel)
+                .mapNotNull { record: AccountRecord ->
                     try {
                         val accountType = when (record.type) {
                             MNEMONIC -> AccountType.Mnemonic(record.words!!.list, record.passphrase?.value ?: "")
-                            PRIVATE_KEY -> AccountType.PrivateKey(record.key!!.value.hexToByteArray())
-                            ADDRESS -> AccountType.Address(record.key!!.value)
+                            PRIVATE_KEY -> AccountType.EvmPrivateKey(record.key!!.value.toBigInteger())
+                            SECRET_KEY -> AccountType.StellarSecretKey(record.key!!.value)
+                            ADDRESS -> AccountType.EvmAddress(record.key!!.value)
+                            SOLANA_ADDRESS -> AccountType.SolanaAddress(record.key!!.value)
+                            TRON_ADDRESS -> AccountType.TronAddress(record.key!!.value)
+                            TON_ADDRESS -> AccountType.TonAddress(record.key!!.value)
+                            STELLAR_ADDRESS -> AccountType.StellarAddress(record.key!!.value)
+                            BITCOIN_ADDRESS -> AccountType.BitcoinAddress.fromSerialized(record.key!!.value)
+                            HD_EXTENDED_LEY -> AccountType.HdExtendedKey(record.key!!.value)
+                            MONERO_WATCH_ACCOUNT -> AccountType.MoneroWatchAccount.fromSerialized(record.key!!.value)
                             else -> null
                         }
-                        Account(record.id, record.name, accountType!!, AccountOrigin.valueOf(record.origin), record.isBackedUp)
+                        Account(
+                            record.id,
+                            record.name,
+                            accountType!!,
+                            AccountOrigin.valueOf(record.origin),
+                            record.level,
+                            record.isBackedUp,
+                            record.isFileBackedUp
+                        )
                     } catch (ex: Exception) {
                         null
                     }
@@ -66,6 +90,14 @@ class AccountsStorage(appDatabase: AppDatabase) : IAccountsStorage {
 
     override fun update(account: Account) {
         dao.update(getAccountRecord(account))
+    }
+
+    override fun updateLevels(accountIds: List<String>, level: Int) {
+        dao.updateLevels(accountIds, level)
+    }
+
+    override fun updateMaxLevel(level: Int) {
+        dao.updateMaxLevel(level)
     }
 
     override fun delete(id: String) {
@@ -92,26 +124,59 @@ class AccountsStorage(appDatabase: AppDatabase) : IAccountsStorage {
                 passphrase = SecretString(account.type.passphrase)
                 accountType = MNEMONIC
             }
-            is AccountType.PrivateKey -> {
-                key = SecretString(account.type.key.toRawHexString())
+            is AccountType.EvmPrivateKey -> {
+                key = SecretString(account.type.key.toString())
                 accountType = PRIVATE_KEY
             }
-            is AccountType.Address -> {
+            is AccountType.StellarSecretKey -> {
+                key = SecretString(account.type.key)
+                accountType = SECRET_KEY
+            }
+            is AccountType.EvmAddress -> {
                 key = SecretString(account.type.address)
                 accountType = ADDRESS
             }
-            else -> throw Exception("Unsupported AccountType: ${account.type}")
+            is AccountType.SolanaAddress -> {
+                key = SecretString(account.type.address)
+                accountType = SOLANA_ADDRESS
+            }
+            is AccountType.TronAddress -> {
+                key = SecretString(account.type.address)
+                accountType = TRON_ADDRESS
+            }
+            is AccountType.TonAddress -> {
+                key = SecretString(account.type.address)
+                accountType = TON_ADDRESS
+            }
+            is AccountType.StellarAddress -> {
+                key = SecretString(account.type.address)
+                accountType = STELLAR_ADDRESS
+            }
+            is AccountType.BitcoinAddress -> {
+                key = SecretString(account.type.serialized)
+                accountType = BITCOIN_ADDRESS
+            }
+            is AccountType.HdExtendedKey -> {
+                key = SecretString(account.type.keySerialized)
+                accountType = HD_EXTENDED_LEY
+            }
+            is AccountType.MoneroWatchAccount -> {
+                key = SecretString(account.type.serialized)
+                accountType = MONERO_WATCH_ACCOUNT
+            }
         }
 
         return AccountRecord(
-                id = account.id,
-                name = account.name,
-                type = accountType,
-                origin = account.origin.value,
-                isBackedUp = account.isBackedUp,
-                words = words,
-                passphrase = passphrase,
-                key = key
+            id = account.id,
+            name = account.name,
+            type = accountType,
+            origin = account.origin.value,
+            isBackedUp = account.isBackedUp,
+            isFileBackedUp = account.isFileBackedUp,
+            words = words,
+            passphrase = passphrase,
+            key = key,
+            level = account.level
         )
     }
 

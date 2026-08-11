@@ -1,115 +1,163 @@
 package io.horizontalsystems.bankwallet.modules.createaccount
 
-import androidx.lifecycle.LiveDataReactiveStreams
-import androidx.lifecycle.MutableLiveData
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.Clearable
+import io.horizontalsystems.bankwallet.core.IAccountFactory
+import io.horizontalsystems.bankwallet.core.IAccountManager
+import io.horizontalsystems.bankwallet.core.managers.PassphraseValidator
+import io.horizontalsystems.bankwallet.core.managers.WalletActivator
+import io.horizontalsystems.bankwallet.core.managers.WordsManager
+import io.horizontalsystems.bankwallet.core.providers.PredefinedBlockchainSettingsProvider
 import io.horizontalsystems.bankwallet.core.providers.Translator
-import io.horizontalsystems.bankwallet.modules.swap.settings.Caution
-import io.horizontalsystems.bankwallet.ui.selector.ViewItemWrapper
-import io.horizontalsystems.core.SingleLiveEvent
-import io.reactivex.BackpressureStrategy
-import io.reactivex.disposables.CompositeDisposable
+import io.horizontalsystems.bankwallet.entities.Account
+import io.horizontalsystems.bankwallet.entities.AccountOrigin
+import io.horizontalsystems.bankwallet.entities.AccountType
+import io.horizontalsystems.bankwallet.entities.DataState
+import io.horizontalsystems.bankwallet.entities.normalizeNFKD
+import io.horizontalsystems.bankwallet.modules.createaccount.CreateAccountModule.Kind.Mnemonic12
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.TokenQuery
+import io.horizontalsystems.marketkit.models.TokenType
 
-class CreateAccountViewModel(private val service: CreateAccountService, private val clearables: List<Clearable>) : ViewModel() {
+class CreateAccountViewModel(
+    private val accountFactory: IAccountFactory,
+    private val wordsManager: WordsManager,
+    private val accountManager: IAccountManager,
+    private val walletActivator: WalletActivator,
+    private val passphraseValidator: PassphraseValidator,
+    private val predefinedBlockchainSettingsProvider: PredefinedBlockchainSettingsProvider,
+) : ViewModel() {
 
-    val kindLiveData = service.kindObservable
-            .toFlowable(BackpressureStrategy.BUFFER)
-            .map {
-                it.title
-            }
-            .let {
-                LiveDataReactiveStreams.fromPublisher(it)
-            }
+    private var passphrase = ""
+    private var passphraseConfirmation = ""
 
-    val inputsVisibleLiveData = LiveDataReactiveStreams.fromPublisher(service.passphraseEnabledObservable.toFlowable(BackpressureStrategy.BUFFER))
-    val passphraseCautionLiveData = MutableLiveData<Caution?>()
-    val passphraseConfirmationCautionLiveData = MutableLiveData<Caution?>()
-    val clearInputsLiveEvent = SingleLiveEvent<Unit>()
-    val showErrorLiveEvent = SingleLiveEvent<String>()
-    val finishLiveEvent = SingleLiveEvent<Unit>()
+    val mnemonicKinds = CreateAccountModule.Kind.values().toList()
 
-    private val disposables = CompositeDisposable()
+    val defaultAccountName = accountFactory.getNextAccountName()
+    var accountName: String = defaultAccountName
+        get() = field.ifBlank { defaultAccountName }
+        private set
 
-    val kindViewItems = service.allKinds.map {
-        ViewItemWrapper(it.title, it)
-    }
+    var selectedKind: CreateAccountModule.Kind = Mnemonic12
+        private set
 
-    var selectedKindViewItem: ViewItemWrapper<CreateAccountModule.Kind>
-        get() = ViewItemWrapper(service.kind.title, service.kind)
-        set(value) {
-            service.kind = value.item
+    var passphraseEnabled by mutableStateOf(false)
+        private set
+
+    var passphraseConfirmState by mutableStateOf<DataState.Error?>(null)
+        private set
+
+    var passphraseState by mutableStateOf<DataState.Error?>(null)
+        private set
+
+    var success by mutableStateOf<AccountType?>(null)
+        private set
+
+    fun createAccount() {
+        if (passphraseEnabled && passphraseIsInvalid()) {
+            return
         }
 
-    private fun clearInputs() {
-        clearInputsLiveEvent.postValue(Unit)
-        clearCautions()
+        val accountType = mnemonicAccountType(selectedKind.wordsCount)
+        val account = accountFactory.account(
+            accountName,
+            accountType,
+            AccountOrigin.Created,
+            false,
+            false,
+        )
 
-        service.passphrase = ""
-        service.passphraseConfirmation = ""
+        accountManager.save(account)
+        activateDefaultWallets(account)
+        predefinedBlockchainSettingsProvider.prepareNew(account, BlockchainType.Zcash)
+        predefinedBlockchainSettingsProvider.prepareNew(account, BlockchainType.Monero)
+        success = accountType
     }
 
-    private fun clearCautions() {
-        if (passphraseCautionLiveData.value != null) {
-            passphraseCautionLiveData.postValue(null)
-        }
-
-        if (passphraseConfirmationCautionLiveData.value != null) {
-            passphraseConfirmationCautionLiveData.postValue(null)
-        }
-    }
-
-    override fun onCleared() {
-        clearables.forEach(Clearable::clear)
-        disposables.clear()
-    }
-
-    fun onTogglePassphrase(enabled: Boolean) {
-        service.passphraseEnabled = enabled
-        clearInputs()
+    fun onChangeAccountName(name: String) {
+        accountName = name
     }
 
     fun onChangePassphrase(v: String) {
-        service.passphrase = v
-        clearCautions()
+        if (passphraseValidator.containsValidCharacters(v)) {
+            passphraseState = null
+            passphrase = v
+        } else {
+            passphraseState = DataState.Error(
+                Exception(
+                    Translator.getString(R.string.CreateWallet_Error_PassphraseForbiddenSymbols)
+                )
+            )
+        }
     }
 
     fun onChangePassphraseConfirmation(v: String) {
-        service.passphraseConfirmation = v
-        clearCautions()
+        passphraseConfirmState = null
+        passphraseConfirmation = v
     }
 
-    fun onClickCreate() {
-        passphraseCautionLiveData.postValue(null)
-        passphraseConfirmationCautionLiveData.postValue(null)
+    fun setMnemonicKind(kind: CreateAccountModule.Kind) {
+        selectedKind = kind
+    }
 
-        try {
-            service.createAccount()
-            finishLiveEvent.postValue(Unit)
-        } catch (t: CreateAccountService.CreateError.EmptyPassphrase) {
-            passphraseCautionLiveData.postValue(Caution(Translator.getString(R.string.CreateWallet_Error_EmptyPassphrase), Caution.Type.Error))
-        } catch (t: CreateAccountService.CreateError.InvalidConfirmation) {
-            passphraseConfirmationCautionLiveData.postValue(Caution(Translator.getString(R.string.CreateWallet_Error_InvalidConfirmation), Caution.Type.Error))
-        } catch (t: Throwable) {
-            showErrorLiveEvent.postValue(t.localizedMessage ?: t.javaClass.simpleName)
+    fun setPassphraseEnabledState(enabled: Boolean) {
+        passphraseEnabled = enabled
+        if (!enabled) {
+            passphrase = ""
+            passphraseConfirmation = ""
         }
     }
 
-    fun validatePassphrase(text: String?): Boolean {
-        return validatePassphraseAndNotify(text, passphraseCautionLiveData)
+    fun onSuccessMessageShown() {
+        success = null
     }
 
-    fun validatePassphraseConfirmation(text: String?): Boolean {
-        return validatePassphraseAndNotify(text, passphraseConfirmationCautionLiveData)
-    }
-
-    private fun validatePassphraseAndNotify(text: String?, cautionLiveData: MutableLiveData<Caution?>): Boolean {
-        val valid = service.validatePassphrase(text)
-        if (!valid) {
-            cautionLiveData.postValue(Caution(Translator.getString(R.string.CreateWallet_Error_PassphraseForbiddenSymbols), Caution.Type.Error))
+    private fun passphraseIsInvalid(): Boolean {
+        if (passphraseState is DataState.Error) {
+            return true
         }
-        return valid
+
+        if (passphrase.isBlank()) {
+            passphraseState = DataState.Error(
+                Exception(
+                    Translator.getString(R.string.CreateWallet_Error_EmptyPassphrase)
+                )
+            )
+            return true
+        }
+        if (passphrase != passphraseConfirmation) {
+            passphraseConfirmState = DataState.Error(
+                Exception(
+                    Translator.getString(R.string.CreateWallet_Error_InvalidConfirmation)
+                )
+            )
+            return true
+        }
+        return false
+    }
+
+    private fun activateDefaultWallets(account: Account) {
+        val tokenQueries = listOfNotNull(
+            TokenQuery(BlockchainType.Bitcoin, TokenType.Derived(TokenType.Derivation.Bip84)),
+            TokenQuery(BlockchainType.Ethereum, TokenType.Native),
+            TokenQuery(BlockchainType.Monero, TokenType.Native),
+            TokenQuery(BlockchainType.Tron, TokenType.Native),
+            TokenQuery(BlockchainType.BinanceSmartChain, TokenType.Native),
+            TokenQuery(BlockchainType.Tron, TokenType.Eip20("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t")),//USDT(TRC20)
+            TokenQuery(BlockchainType.Ethereum, TokenType.Eip20("0xdac17f958d2ee523a2206206994597c13d831ec7")),//USDT(erc20)
+        )
+        walletActivator.activateWallets(account, tokenQueries)
+    }
+
+    private fun mnemonicAccountType(wordCount: Int): AccountType {
+        // A new account can be created only using an English wordlist and limited chars in the passphrase.
+        // Despite it, we add text normalizing.
+        // It is to avoid potential issues if we allow non-English wordlists on account creation.
+        val words = wordsManager.generateWords(wordCount).map { it.normalizeNFKD() }
+        return AccountType.Mnemonic(words, passphrase.normalizeNFKD())
     }
 
 }

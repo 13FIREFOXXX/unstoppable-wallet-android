@@ -1,132 +1,166 @@
 package io.horizontalsystems.bankwallet.modules.evmfee
 
-import io.horizontalsystems.bankwallet.core.subscribeIO
+import io.horizontalsystems.bankwallet.core.EvmError
+import io.horizontalsystems.bankwallet.core.convertedError
 import io.horizontalsystems.bankwallet.entities.DataState
 import io.horizontalsystems.ethereumkit.core.EthereumKit
 import io.horizontalsystems.ethereumkit.models.GasPrice
 import io.horizontalsystems.ethereumkit.models.TransactionData
-import io.reactivex.Observable
 import io.reactivex.Single
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.disposables.Disposable
-import io.reactivex.subjects.PublishSubject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.await
 import java.math.BigInteger
 
 class EvmFeeService(
     private val evmKit: EthereumKit,
     private val gasPriceService: IEvmGasPriceService,
-    private val transactionData: TransactionData,
-    private val gasLimitSurchargePercent: Int = 0,
-    private val gasLimit: Long? = null
+    private val gasDataService: EvmCommonGasDataService,
+    private var transactionData: TransactionData? = null,
 ) : IEvmFeeService {
 
-    private val disposable = CompositeDisposable()
-    private var gasPriceInfoDisposable: Disposable? = null
+    private var gasLimit: Long? = null
+    private var gasPriceInfoState: DataState<GasPriceInfo> = DataState.Loading
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
+    private var gasPriceInfoJob: Job? = null
 
     private val evmBalance: BigInteger
         get() = evmKit.accountState?.balance ?: BigInteger.ZERO
 
-    override var transactionStatus: DataState<Transaction> = DataState.Error(GasDataError.NoTransactionData)
-        private set(value) {
-            field = value
-            transactionStatusSubject.onNext(value)
+    private val _transactionStatusFlow: MutableSharedFlow<DataState<Transaction>> =
+        MutableSharedFlow(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val transactionStatusFlow = _transactionStatusFlow.asSharedFlow()
+
+    fun start() {
+        coroutineScope.launch {
+            gasPriceService.stateFlow.collect {
+                gasPriceInfoState = it
+                sync()
+            }
         }
-    private val transactionStatusSubject = PublishSubject.create<DataState<Transaction>>()
-    override val transactionStatusObservable: Observable<DataState<Transaction>> = transactionStatusSubject
-
-    init {
-        sync(gasPriceService.state)
-        gasPriceService.stateObservable
-            .subscribeIO {
-                sync(it)
-            }.let { disposable.add(it) }
     }
 
-    fun onCleared() {
-        disposable.clear()
-        gasPriceInfoDisposable?.dispose()
+    override fun reset() {
+        gasPriceService.setRecommended()
     }
 
-    private fun sync(gasPriceServiceState: DataState<GasPriceInfo>) {
-        when (gasPriceServiceState) {
+    override fun clear() {
+        coroutineScope.cancel()
+    }
+
+    private fun sync() {
+        when (val gasPriceInfoState = gasPriceInfoState) {
             is DataState.Error -> {
-                transactionStatus = gasPriceServiceState
+                _transactionStatusFlow.tryEmit(gasPriceInfoState)
             }
             DataState.Loading -> {
-                transactionStatus = DataState.Loading
+                _transactionStatusFlow.tryEmit(DataState.Loading)
             }
             is DataState.Success -> {
-                sync(gasPriceServiceState.data)
+                sync(gasPriceInfoState.data)
             }
         }
     }
 
     private fun sync(gasPriceInfo: GasPriceInfo) {
-        gasPriceInfoDisposable?.dispose()
+        gasPriceInfoJob?.cancel()
+        val transactionData = transactionData
+
+        if (transactionData != null) {
+            gasPriceInfoJob = coroutineScope.launch {
+                try {
+                    val transaction = feeDataSingle(gasPriceInfo, transactionData).await()
+                    sync(transaction)
+                } catch (e: CancellationException) {
+                    // do nothing
+                } catch (e: Throwable) {
+                    _transactionStatusFlow.tryEmit(DataState.Error(e))
+                }
+            }
+        } else {
+            _transactionStatusFlow.tryEmit(DataState.Loading)
+        }
+    }
+
+    private fun feeDataSingle(
+        gasPriceInfo: GasPriceInfo,
+        transactionData: TransactionData
+    ): Single<Transaction> {
+        val gasPrice = gasPriceInfo.gasPrice
+        val gasPriceDefault = gasPriceInfo.gasPriceDefault
+        val default = gasPriceInfo.default
+        val warnings = gasPriceInfo.warnings
+        val errors = gasPriceInfo.errors
+
+        return if (transactionData.input.isEmpty() && transactionData.value == evmBalance) {
+            gasDataSingle(gasPrice, gasPriceDefault, BigInteger.ONE, transactionData).map { gasData ->
+                val adjustedValue = transactionData.value - gasData.fee
+                if (adjustedValue <= BigInteger.ZERO) {
+                    throw FeeSettingsError.InsufficientBalance
+                } else {
+                    val transactionDataAdjusted = TransactionData(transactionData.to, adjustedValue, byteArrayOf())
+                    Transaction(transactionDataAdjusted, gasData, default, warnings, errors)
+                }
+            }
+        } else {
+            gasDataSingle(gasPrice, gasPriceDefault, null, transactionData)
+                .map { gasData ->
+                    Transaction(transactionData, gasData, default, warnings, errors)
+                }
+        }
+    }
+
+    private fun gasDataSingle(
+        gasPrice: GasPrice,
+        gasPriceDefault: GasPrice,
+        stubAmount: BigInteger? = null,
+        transactionData: TransactionData
+    ): Single<GasData> {
+        val gasLimit = gasLimit
 
         if (gasLimit != null) {
-            val gasData = GasData(gasLimit, gasPriceInfo.gasPrice)
-            val transaction = Transaction(transactionData, gasData, gasPriceInfo.warnings, gasPriceInfo.errors)
-            sync(transaction)
-        } else {
-            getTransactionAsync(gasPriceInfo, transactionData)
-                .subscribeIO({ transaction ->
-                    sync(transaction)
-                }, {
-                    transactionStatus = DataState.Error(it)
-                })
-                .let { gasPriceInfoDisposable = it }
+            return Single.just(GasData(gasLimit = gasLimit, gasPrice = gasPrice))
         }
-    }
 
-    private fun sync(transaction: Transaction) {
-        transactionStatus = if (transaction.totalAmount > evmBalance) {
-            DataState.Success(transaction.copy(errors = transaction.errors + FeeSettingsError.InsufficientBalance))
-        } else {
-            DataState.Success(transaction)
-        }
-    }
-
-    private fun getTransactionAsync(gasPriceInfo: GasPriceInfo, transactionData: TransactionData): Single<Transaction> {
-        return getAdjustedTransactionDataAsync(gasPriceInfo.gasPrice, transactionData)
-            .flatMap { adjustedTransactionData ->
-                getGasLimitAsync(gasPriceInfo.gasPrice, adjustedTransactionData)
-                    .map { estimatedGasLimit ->
-                        val gasLimit = getSurchargedGasLimit(estimatedGasLimit)
-                        val gasData = GasData(gasLimit, gasPriceInfo.gasPrice)
-                        Transaction(adjustedTransactionData, gasData, gasPriceInfo.warnings, gasPriceInfo.errors)
-                    }
+        return gasDataService.estimatedGasDataAsync(gasPrice, transactionData, stubAmount)
+            .onErrorResumeNext { error ->
+                if (error.convertedError == EvmError.LowerThanBaseGasLimit) {
+                    gasDataService.estimatedGasDataAsync(gasPriceDefault, transactionData, stubAmount)
+                        .map {
+                            it.gasPrice = gasPrice
+                            it
+                        }
+                } else {
+                    Single.error(error)
+                }
             }
     }
 
-    private fun getAdjustedTransactionDataAsync(
-        gasPrice: GasPrice,
-        transactionData: TransactionData
-    ): Single<TransactionData> {
-        if (transactionData.input.isEmpty() && transactionData.value == evmBalance) {
-            val stubTransactionData = TransactionData(transactionData.to, BigInteger.ONE, byteArrayOf())
-            return getGasLimitAsync(gasPrice, stubTransactionData)
-                .flatMap { estimatedGasLimit ->
-                    val gasLimit = getSurchargedGasLimit(estimatedGasLimit)
-                    val adjustedValue = transactionData.value - gasLimit.toBigInteger() * gasPrice.max.toBigInteger()
-
-                    if (adjustedValue <= BigInteger.ZERO) {
-                        Single.error(FeeSettingsError.InsufficientBalance)
-                    } else {
-                        val adjustedTransactionData = TransactionData(transactionData.to, adjustedValue, byteArrayOf())
-                        Single.just(adjustedTransactionData)
-                    }
-                }
-        } else {
-            return Single.just(transactionData)
-        }
+    private fun sync(transaction: Transaction) {
+        _transactionStatusFlow.tryEmit(
+            if (transaction.totalAmount > evmBalance) {
+                DataState.Success(transaction.copy(errors = transaction.errors + FeeSettingsError.InsufficientBalance))
+            } else {
+                DataState.Success(transaction)
+            }
+        )
     }
 
-    private fun getGasLimitAsync(gasPrice: GasPrice, transactionData: TransactionData): Single<Long> {
-        return evmKit.estimateGas(transactionData, gasPrice)
+    fun setGasLimit(gasLimit: Long?) {
+        this.gasLimit = gasLimit
+        sync()
     }
 
-    private fun getSurchargedGasLimit(estimatedGasLimit: Long): Long {
-        return (estimatedGasLimit + estimatedGasLimit / 100.0 * gasLimitSurchargePercent).toLong()
+    fun setTransactionData(transactionData: TransactionData) {
+        this.transactionData = transactionData
+        sync()
     }
+
 }

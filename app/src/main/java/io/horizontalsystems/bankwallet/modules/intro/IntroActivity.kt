@@ -2,153 +2,58 @@ package io.horizontalsystems.bankwallet.modules.intro
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.os.Build
+import android.content.res.Configuration
 import android.os.Bundle
-import android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-import android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-import android.view.WindowManager
-import android.widget.FrameLayout
+import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.viewpager.widget.ViewPager
 import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.bankwallet.core.App
 import io.horizontalsystems.bankwallet.core.BaseActivity
-import io.horizontalsystems.bankwallet.databinding.ActivityIntroBinding
 import io.horizontalsystems.bankwallet.modules.main.MainModule
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.components.ButtonPrimaryYellow
+import io.horizontalsystems.bankwallet.ui.compose.components.RadialBackground
+import io.horizontalsystems.bankwallet.ui.compose.components.SliderIndicator
+import io.horizontalsystems.bankwallet.ui.compose.components.body_grey
+import io.horizontalsystems.bankwallet.ui.compose.components.title3_leah
+import kotlinx.coroutines.launch
 
 class IntroActivity : BaseActivity() {
 
     val viewModel by viewModels<IntroViewModel> { IntroModule.Factory() }
-    private lateinit var binding: ActivityIntroBinding
+
+    private val nightMode by lazy {
+        val uiMode =
+            App.instance.resources?.configuration?.uiMode?.and(Configuration.UI_MODE_NIGHT_MASK)
+        uiMode == Configuration.UI_MODE_NIGHT_YES
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        binding = ActivityIntroBinding.inflate(layoutInflater)
-        val view = binding.root
-        setStatusBarTransparent()
-        setContentView(view)
-
-        val viewPagerAdapter = IntroViewPagerAdapter(supportFragmentManager)
-
-        binding.viewPager.adapter = viewPagerAdapter
-
-        try {
-            // set custom mScroller to viewPager via Reflection to make viewPager swipe smoothly for next and back buttons
-            val mScroller = ViewPager::class.java.getDeclaredField("mScroller")
-            mScroller.isAccessible = true
-            mScroller.set(binding.viewPager, ViewPagerScroller(binding.viewPager.context))
-        } catch (e: Exception) {
-        }
-
-        val textes = listOf(
-            Pair(R.string.Intro_Wallet_Screen2Title, R.string.Intro_Wallet_Screen2Description),
-            Pair(R.string.Intro_Wallet_Screen3Title, R.string.Intro_Wallet_Screen3Description),
-            Pair(R.string.Intro_Wallet_Screen4Title, R.string.Intro_Wallet_Screen4Description),
-        )
-
-        binding.viewPager.addOnPageChangeListener(object : ViewPager.OnPageChangeListener {
-            override fun onPageScrollStateChanged(state: Int) = Unit
-
-            override fun onPageScrolled(
-                position: Int,
-                positionOffset: Float,
-                positionOffsetPixels: Int
-            ) {
-            }
-
-            override fun onPageSelected(position: Int) {
-                binding.title.setText(getString(textes[position].first))
-                binding.description.setText(getString(textes[position].second))
-            }
-        })
-
-        binding.title.setText(getString(textes[0].first))
-        binding.description.setText(getString(textes[0].second))
-
-        binding.circleIndicator.setViewPager(binding.viewPager)
-
-        binding.buttonNextCompose.setContent {
-            ComposeAppTheme {
-                ButtonPrimaryYellow(
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp),
-                    title = stringResource(R.string.Intro_Wallet_Screen1Description),
-                    onClick = {
-                        viewModel.onStartClicked()
-                        MainModule.start(this)
-                        finish()
-                    }
-                )
-            }
-        }
-    }
-
-    private fun setStatusBarTransparent() {
-        if (Build.VERSION.SDK_INT in 26..29) {
-            window.statusBarColor = Color.TRANSPARENT
-            window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            window.decorView.systemUiVisibility =
-                SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or SYSTEM_UI_FLAG_LAYOUT_STABLE
-
-        } else if (Build.VERSION.SDK_INT >= 30) {
-            window.statusBarColor = Color.TRANSPARENT
-            // Making status bar overlaps with the activity
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-        }
-
-        /*
-         *  Making the Navigation system bar not overlapping with the activity
-         */
-        if (Build.VERSION.SDK_INT >= 30) {
-
-            // Root ViewGroup of activity
-            ViewCompat.setOnApplyWindowInsetsListener(binding.introLayout) { view, windowInsets ->
-
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
-
-                // Apply the insets as a margin to the view. Here the system is setting
-                // only the bottom, left, and right dimensions, but apply whichever insets are
-                // appropriate to your layout. You can also update the view padding
-                // if that's more appropriate.
-
-                view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply {
-                    leftMargin = insets.left
-                    bottomMargin = insets.bottom
-                    rightMargin = insets.right
-                }
-
-                // Return CONSUMED if you don't want want the window insets to keep being
-                // passed down to descendant views.
-                WindowInsetsCompat.CONSUMED
-            }
-
-        }
-    }
-
-    override fun onBackPressed() {
-        if (canHandleOnBackPress()) {
-            return
-        }
-
-        super.onBackPressed()
-    }
-
-    private fun canHandleOnBackPress(): Boolean {
-        return if (binding.viewPager.currentItem == 0) {
-            false
-        } else {
-            binding.viewPager.currentItem = binding.viewPager.currentItem - 1
-            true
+        setContent {
+            IntroScreen(viewModel, nightMode) { finish() }
         }
     }
 
@@ -159,4 +64,119 @@ class IntroActivity : BaseActivity() {
         }
     }
 
+}
+
+@Composable
+private fun IntroScreen(viewModel: IntroViewModel, nightMode: Boolean, closeActivity: () -> Unit) {
+    val pageCount = 3
+    val pagerState = rememberPagerState(initialPage = 0) { pageCount }
+    ComposeAppTheme {
+        RadialBackground()
+        HorizontalPager(
+            modifier = Modifier.fillMaxSize(),
+            state = pagerState,
+            verticalAlignment = Alignment.Top,
+        ) { index ->
+            SlidingContent(viewModel.slides[index], nightMode)
+        }
+
+        StaticContent(viewModel, pagerState, closeActivity, pageCount)
+    }
+}
+
+@Composable
+private fun StaticContent(
+    viewModel: IntroViewModel,
+    pagerState: PagerState,
+    closeActivity: () -> Unit,
+    pageCount: Int
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.weight(2f))
+        Spacer(Modifier.height(326.dp))
+        Spacer(Modifier.weight(1f))
+        SliderIndicator(
+            total = pageCount,
+            current = pagerState.currentPage
+        )
+        Spacer(Modifier.weight(1f))
+        //Text
+        Column(
+            modifier = Modifier
+                .height(120.dp)
+                .fillMaxWidth(),
+        ) {
+            val title = viewModel.slides[pagerState.currentPage].title
+            Crossfade(targetState = title) { titleRes ->
+                title3_leah(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    text = stringResource(titleRes),
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            val subtitle = viewModel.slides[pagerState.currentPage].subtitle
+            Crossfade(targetState = subtitle) { subtitleRes ->
+                body_grey(
+                    text = stringResource(subtitleRes),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        Spacer(Modifier.weight(2f))
+        ButtonPrimaryYellow(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth(),
+            title = stringResource(R.string.Button_Next),
+            onClick = {
+                if (pagerState.currentPage + 1 < pageCount) {
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    }
+                } else {
+                    viewModel.onStartClicked()
+                    MainModule.start(context)
+                    closeActivity()
+
+                }
+            })
+        Spacer(Modifier.height(60.dp))
+    }
+}
+
+@Composable
+private fun SlidingContent(
+    slideData: IntroModule.IntroSliderData,
+    nightMode: Boolean
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.weight(2f))
+        Image(
+            modifier = Modifier.size(width = 326.dp, height = 326.dp),
+            painter = painterResource(if (nightMode) slideData.imageDark else slideData.imageLight),
+            contentDescription = null,
+        )
+        Spacer(Modifier.weight(1f))
+        //switcher
+        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.weight(1f))
+        //Text
+        Spacer(Modifier.height(120.dp))
+        Spacer(Modifier.weight(2f))
+        Spacer(Modifier.height(110.dp))
+    }
 }

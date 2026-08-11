@@ -5,15 +5,19 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.Divider
-import androidx.compose.material.Text
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
@@ -21,20 +25,28 @@ import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.modules.market.ImageSource
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.components.ButtonPrimaryYellow
-import io.horizontalsystems.bankwallet.ui.compose.components.CellMultilineLawrence
+import io.horizontalsystems.bankwallet.ui.compose.components.HsImage
 import io.horizontalsystems.bankwallet.ui.compose.components.HsSwitch
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.SectionUniversalItem
 import io.horizontalsystems.bankwallet.ui.compose.components.TextImportantWarning
+import io.horizontalsystems.bankwallet.ui.compose.components.headline2_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_grey
+import io.horizontalsystems.bankwallet.ui.helpers.TextHelper
+import io.horizontalsystems.core.helpers.HudHelper
+import java.util.UUID
 
 class BottomSheetSelectorMultipleDialog(
     private val title: String,
-    private val subtitle: String,
     private val icon: ImageSource,
     private val items: List<BottomSheetSelectorViewItem>,
     private val selectedIndexes: List<Int>,
     private val onItemsSelected: (List<Int>) -> Unit,
     private val onCancelled: (() -> Unit)?,
+    private val warningTitle: String?,
     private val warning: String?,
-    private val notifyUnchanged: Boolean
+    private val notifyUnchanged: Boolean,
+    private val allowEmpty: Boolean
 ) : BaseComposableBottomSheetFragment() {
 
     val selected = mutableStateListOf<Int>().apply {
@@ -55,7 +67,6 @@ class BottomSheetSelectorMultipleDialog(
                     BottomSheetHeader(
                         iconPainter = icon.painter(),
                         title = title,
-                        subtitle = subtitle,
                         onCloseClick = { close() }
                     ) {
                         BottomSheetContent()
@@ -67,66 +78,68 @@ class BottomSheetSelectorMultipleDialog(
 
     @Composable
     private fun BottomSheetContent() {
-        Divider(
-            modifier = Modifier.fillMaxWidth(),
-            thickness = 1.dp,
-            color = ComposeAppTheme.colors.steel10
-        )
+        val localView = LocalView.current
         warning?.let {
             TextImportantWarning(
-                modifier = Modifier.padding(horizontal = 21.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                title = warningTitle,
                 text = it
             )
-            Divider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = 1.dp,
-                color = ComposeAppTheme.colors.steel10
-            )
         }
-        items.forEachIndexed { index, item ->
-            CellMultilineLawrence(borderBottom = true) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable {
-                            if (selected.contains(index)) {
-                                selected.remove(index)
-                            } else {
-                                selected.add(index)
-                            }
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.5.dp, ComposeAppTheme.colors.blade, RoundedCornerShape(16.dp))
+        ) {
+            items.forEachIndexed { index, item ->
+                val onClick = if (item.copyableString != null) {
+                    {
+                        HudHelper.showSuccessMessage(localView, R.string.Hud_Text_Copied)
+                        TextHelper.copyText(item.copyableString)
+                    }
+                } else {
+                    null
+                }
+
+                SectionUniversalItem(
+                    borderTop = index != 0,
                 ) {
-                    Column {
-                        Text(
-                            text = item.title,
-                            style = ComposeAppTheme.typography.body,
-                            color = ComposeAppTheme.colors.leah
-                        )
-                        Text(
-                            text = item.subtitle,
-                            style = ComposeAppTheme.typography.subhead2,
-                            color = ComposeAppTheme.colors.grey
+                    RowUniversal(
+                        onClick = onClick,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalPadding = 0.dp
+                    ) {
+                        item.icon?.let { url ->
+                            HsImage(
+                                url = url,
+                                modifier = Modifier
+                                    .padding(end = 16.dp)
+                                    .size(32.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.padding(vertical = 12.dp)) {
+                            headline2_leah(text = item.title)
+                            subhead2_grey(text = item.subtitle)
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        HsSwitch(
+                            modifier = Modifier.padding(start = 5.dp),
+                            checked = selected.contains(index),
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    selected.add(index)
+                                } else {
+                                    selected.remove(index)
+                                }
+                            },
                         )
                     }
-                    Spacer(modifier = Modifier.weight(1f))
-                    HsSwitch(
-                        modifier = Modifier.padding(start = 5.dp),
-                        checked = selected.contains(index),
-                        onCheckedChange = { checked ->
-                            if (checked) {
-                                selected.add(index)
-                            } else {
-                                selected.remove(index)
-                            }
-                        },
-                    )
                 }
             }
         }
         ButtonPrimaryYellow(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
             title = getString(R.string.Button_Done),
             onClick = {
                 if (notifyUnchanged || !equals(selectedIndexes, selected)) {
@@ -134,7 +147,7 @@ class BottomSheetSelectorMultipleDialog(
                 }
                 dismiss()
             },
-            enabled = selected.isNotEmpty()
+            enabled = allowEmpty || selected.isNotEmpty()
         )
     }
 
@@ -156,36 +169,46 @@ class BottomSheetSelectorMultipleDialog(
         fun show(
             fragmentManager: FragmentManager,
             title: String,
-            subtitle: String,
             icon: ImageSource,
             items: List<BottomSheetSelectorViewItem>,
             selected: List<Int>,
             onItemSelected: (List<Int>) -> Unit,
             onCancelled: (() -> Unit)? = null,
+            warningTitle: String? = null,
             warning: String? = null,
-            notifyUnchanged: Boolean = false
+            notifyUnchanged: Boolean = false,
+            allowEmpty: Boolean
         ) {
             BottomSheetSelectorMultipleDialog(
                 title,
-                subtitle,
                 icon,
                 items,
                 selected,
                 onItemSelected,
                 onCancelled,
+                warningTitle,
                 warning,
-                notifyUnchanged
+                notifyUnchanged,
+                allowEmpty
             )
                 .show(fragmentManager, "selector_dialog")
         }
     }
 
     data class Config(
-        val icon: ImageSource,
         val title: String,
-        val subtitle: String,
         val selectedIndexes: List<Int>,
         val viewItems: List<BottomSheetSelectorViewItem>,
-        val description: String
-    )
+        val descriptionTitle: String? = null,
+        val allowEmpty: Boolean = false
+    ) {
+        val uuid = UUID.randomUUID().toString()
+    }
 }
+
+data class BottomSheetSelectorViewItem(
+    val title: String,
+    val subtitle: String,
+    val copyableString: String? = null,
+    val icon: String? = null
+)

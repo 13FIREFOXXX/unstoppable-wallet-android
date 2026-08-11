@@ -1,31 +1,35 @@
 package io.horizontalsystems.bankwallet.modules.evmfee.eip1559
 
 import io.horizontalsystems.bankwallet.core.Warning
-import io.horizontalsystems.bankwallet.core.subscribeIO
 import io.horizontalsystems.bankwallet.entities.DataState
-import io.horizontalsystems.bankwallet.modules.evmfee.*
-import io.horizontalsystems.bankwallet.modules.evmfee.FeeRangeConfig.Bound
+import io.horizontalsystems.bankwallet.modules.evmfee.Bound
+import io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsError
+import io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsWarning
+import io.horizontalsystems.bankwallet.modules.evmfee.GasPriceInfo
+import io.horizontalsystems.bankwallet.modules.evmfee.IEvmGasPriceService
 import io.horizontalsystems.ethereumkit.core.EthereumKit
 import io.horizontalsystems.ethereumkit.core.eip1559.Eip1559GasPriceProvider
 import io.horizontalsystems.ethereumkit.core.eip1559.FeeHistory
 import io.horizontalsystems.ethereumkit.models.DefaultBlockParameter
 import io.horizontalsystems.ethereumkit.models.GasPrice
-import io.reactivex.Observable
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.subjects.PublishSubject
+import io.reactivex.Flowable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.reactive.asFlow
+import kotlinx.coroutines.rx2.await
 import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlin.math.max
 import kotlin.math.min
 
 class Eip1559GasPriceService(
     private val gasProvider: Eip1559GasPriceProvider,
-    evmKit: EthereumKit,
+    private val refreshSignalFlowable: Flowable<Long>,
     minGasPrice: GasPrice.Eip1559? = null,
     initialGasPrice: GasPrice.Eip1559? = null
-) : IEvmGasPriceService {
+) : IEvmGasPriceService() {
 
-    private val disposable = CompositeDisposable()
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
     private val blocksCount: Long = 10
     private val rewardPercentile = listOf(50)
     private val lastNRecommendedBaseFees = 2
@@ -35,31 +39,16 @@ class Eip1559GasPriceService(
     private val initialBaseFee: Long? = initialGasPrice?.let { it.maxFeePerGas - it.maxPriorityFeePerGas }
     private val initialPriorityFee: Long? = initialGasPrice?.maxPriorityFeePerGas
 
-    private val baseFeeRangeConfig = FeeRangeConfig(
-        lowerBound = Bound.Multiplied(BigDecimal(0.5)),
-        upperBound = Bound.Multiplied(BigDecimal(3.0))
-    )
-    private val priorityFeeRangeConfig = FeeRangeConfig(
-        lowerBound = Bound.Fixed(0),
-        upperBound = Bound.Multiplied(BigDecimal(10))
-    )
-    private val overpricingBound = Bound.Added(2_000_000_000)
-    private val riskOfStuckBound = Bound.Added(-2_000_000_000)
+    private val overpricingBound = Bound.Multiplied(BigDecimal(1.5))
+    private val riskOfStuckBound = Bound.Multiplied(BigDecimal(1))
 
     private var recommendedGasPrice: GasPrice.Eip1559? = null
 
-    override var state: DataState<GasPriceInfo> = DataState.Loading
-        private set(value) {
-            field = value
-            stateSubject.onNext(value)
-        }
+    private var state: DataState<GasPriceInfo> = DataState.Loading
 
-    private val stateSubject = PublishSubject.create<DataState<GasPriceInfo>>()
-    override val stateObservable: Observable<DataState<GasPriceInfo>>
-        get() = stateSubject
+    override fun createState() = state
 
-    override var isRecommendedGasPriceSelected = true
-        private set
+    private var recommendedGasPriceSelected = true
 
     var currentBaseFee: Long? = null
         private set
@@ -67,41 +56,58 @@ class Eip1559GasPriceService(
     var currentPriorityFee: Long? = null
         private set
 
-    val defaultBaseFeeRange: LongRange = 1_000_000_000..100_000_000_000
-    var baseFeeRange: LongRange? = null
-        private set
+    constructor(
+        gasProvider: Eip1559GasPriceProvider,
+        evmKit: EthereumKit,
+        minGasPrice: GasPrice.Eip1559? = null,
+        initialGasPrice: GasPrice.Eip1559? = null
+    ) : this(gasProvider, evmKit.lastBlockHeightFlowable, minGasPrice, initialGasPrice)
 
-    val defaultPriorityFeeRange: LongRange = 1_000_000_000..100_000_000_000
-    var priorityFeeRange: LongRange? = null
-        private set
-
-    init {
+    override fun start() {
         if (initialBaseFee != null && initialPriorityFee != null) {
             setGasPrice(initialBaseFee, initialPriorityFee)
         } else {
             setRecommended()
         }
 
-        evmKit.lastBlockHeightFlowable
-            .subscribeIO {
+        coroutineScope.launch {
+            refreshSignalFlowable.asFlow().collect {
                 syncRecommended()
             }
-            .let { disposable.add(it) }
+        }
     }
 
-    fun setRecommended() {
-        isRecommendedGasPriceSelected = true
+    override fun setRecommended() {
+        recommendedGasPriceSelected = true
 
-        recommendedGasPrice?.let {
-            state = DataState.Success(GasPriceInfo(it, listOf(), listOf()))
-        } ?: syncRecommended()
+        val recommendedGasPrice = recommendedGasPrice
+
+        if (recommendedGasPrice == null) {
+            coroutineScope.launch {
+                syncRecommended()
+            }
+        } else {
+            state = DataState.Success(
+                GasPriceInfo(
+                    gasPrice = recommendedGasPrice,
+                    gasPriceDefault = recommendedGasPrice,
+                    default = true,
+                    warnings = listOf(),
+                    errors = listOf()
+                )
+            )
+
+            emitState()
+        }
     }
 
-    fun setGasPrice(baseFee: Long, maxPriorityFee: Long) {
-        isRecommendedGasPriceSelected = false
+    fun setGasPrice(maxFee: Long, priorityFee: Long) {
+        recommendedGasPriceSelected = false
 
-        val newGasPrice = GasPrice.Eip1559(baseFee + maxPriorityFee, maxPriorityFee)
+        val newGasPrice = GasPrice.Eip1559(maxFee, priorityFee)
         state = validatedGasPriceInfoState(newGasPrice)
+
+        emitState()
     }
 
     private fun validatedGasPriceInfoState(gasPrice: GasPrice): DataState<GasPriceInfo> {
@@ -114,7 +120,7 @@ class Eip1559GasPriceService(
 
     @Throws
     private fun validatedGasPriceInfo(gasPrice: GasPrice): GasPriceInfo {
-        val gasPrice = (gasPrice as? GasPrice.Eip1559)
+        val gasPriceEip1559 = (gasPrice as? GasPrice.Eip1559)
             ?: throw FeeSettingsError.InvalidGasPriceType("Expected EIP1559, received Legacy")
 
         val recommendedGasPrice = recommendedGasPrice
@@ -123,38 +129,42 @@ class Eip1559GasPriceService(
 
         if (recommendedGasPrice != null) {
             val recommendedBaseFee = recommendedGasPrice.maxFeePerGas - recommendedGasPrice.maxPriorityFeePerGas
-            val tip = min(gasPrice.maxFeePerGas - recommendedBaseFee, gasPrice.maxPriorityFeePerGas)
+            val tip = min(gasPriceEip1559.maxFeePerGas - recommendedBaseFee, gasPriceEip1559.maxPriorityFeePerGas)
 
             when {
-                tip < 0 -> {
-                    errors.add(FeeSettingsError.LowMaxFee)
-                }
-                tip <= riskOfStuckBound.calculate(recommendedGasPrice.maxPriorityFeePerGas) -> {
+                tip < riskOfStuckBound.calculate(recommendedGasPrice.maxPriorityFeePerGas) -> {
                     warnings.add(FeeSettingsWarning.RiskOfGettingStuck)
                 }
-                tip >= overpricingBound.calculate(recommendedGasPrice.maxPriorityFeePerGas) -> {
+                tip > overpricingBound.calculate(recommendedGasPrice.maxPriorityFeePerGas) -> {
                     warnings.add(FeeSettingsWarning.Overpricing)
                 }
             }
         }
 
-        return GasPriceInfo(gasPrice, warnings, errors)
+        return GasPriceInfo(
+            gasPrice = gasPriceEip1559,
+            gasPriceDefault = recommendedGasPrice ?: gasPriceEip1559,
+            default = recommendedGasPriceSelected,
+            warnings = warnings,
+            errors = errors
+        )
     }
 
-    private fun syncRecommended() {
-        gasProvider.feeHistorySingle(blocksCount, DefaultBlockParameter.Latest, rewardPercentile)
-            .subscribeIO({ feeHistory ->
-                handle(feeHistory)
-            }, { error ->
-                handle(error)
-            })
-            .let { disposable.add(it) }
+    private suspend fun syncRecommended() {
+        try {
+            val feeHistory = gasProvider.feeHistorySingle(blocksCount, DefaultBlockParameter.Latest, rewardPercentile).await()
+            handle(feeHistory)
+        } catch (error: Throwable) {
+            handle(error)
+        }
     }
 
     private fun handle(error: Throwable) {
         currentBaseFee = null
         currentPriorityFee = null
         state = DataState.Error(error)
+
+        emitState()
     }
 
     private fun handle(feeHistory: FeeHistory) {
@@ -166,22 +176,22 @@ class Eip1559GasPriceService(
 
         val newRecommendGasPrice = GasPrice.Eip1559(recommendedBaseFee + recommendedPriorityFee, recommendedPriorityFee)
 
-        syncFeeRanges(newRecommendGasPrice)
-
         recommendedGasPrice = newRecommendGasPrice
 
-        if (isRecommendedGasPriceSelected) {
+        if (recommendedGasPriceSelected) {
             state = validatedGasPriceInfoState(newRecommendGasPrice)
         } else {
             state.dataOrNull?.let {
                 state = validatedGasPriceInfoState(it.gasPrice)
             }
         }
+
+        emitState()
     }
 
     private fun recommendedBaseFee(feeHistory: FeeHistory): Long {
         val lastNRecommendedBaseFeesList = feeHistory.baseFeePerGas.takeLast(lastNRecommendedBaseFees)
-        return roundToBillionthDigit(java.util.Collections.max(lastNRecommendedBaseFeesList))
+        return lastNRecommendedBaseFeesList.max()
     }
 
     private fun recommendedPriorityFee(feeHistory: FeeHistory): Long {
@@ -193,54 +203,9 @@ class Eip1559GasPriceService(
                 priorityFeesCount += 1
             }
         }
-        val priorityFee = if (priorityFeesCount > 0)
+        return if (priorityFeesCount > 0)
             priorityFeesSum / priorityFeesCount
         else
             0
-
-        return roundToBillionthDigit(priorityFee)
     }
-
-    private fun syncFeeRanges(newRecommendGasPrice: GasPrice.Eip1559) {
-        val recommendedBaseFee = newRecommendGasPrice.maxFeePerGas - newRecommendGasPrice.maxPriorityFeePerGas
-        val recommendedPriorityFee = newRecommendGasPrice.maxPriorityFeePerGas
-
-        baseFeeRange = getAdjustedFeeRange(
-            baseFeeRange,
-            recommendedBaseFee,
-            baseFeeRangeConfig
-        )
-
-        priorityFeeRange = getAdjustedFeeRange(
-            priorityFeeRange,
-            recommendedPriorityFee,
-            priorityFeeRangeConfig
-        )
-    }
-
-    private fun getAdjustedFeeRange(
-        feeRange: LongRange?,
-        recommendedFee: Long,
-        config: FeeRangeConfig
-    ): LongRange {
-        val baseFeeRangeLowerBound = if (feeRange == null || feeRange.first > recommendedFee) {
-            config.lowerBound.calculate(recommendedFee)
-        } else {
-            feeRange.first
-        }
-
-        val baseFeeRangeUpperBound = if (feeRange == null || feeRange.last < recommendedFee) {
-            config.upperBound.calculate(recommendedFee)
-        } else {
-            feeRange.last
-        }
-
-        return baseFeeRangeLowerBound..baseFeeRangeUpperBound
-    }
-
-    private fun roundToBillionthDigit(wei: Long): Long {
-        val gweiFactor = 1_000_000_000
-        return BigDecimal(wei).divide(BigDecimal(gweiFactor), RoundingMode.CEILING).toLong() * gweiFactor
-    }
-
 }

@@ -1,56 +1,42 @@
 package io.horizontalsystems.bankwallet.modules.market.favorites
 
 import io.horizontalsystems.bankwallet.core.managers.MarketFavoritesManager
+import io.horizontalsystems.bankwallet.core.managers.MarketKitWrapper
+import io.horizontalsystems.bankwallet.entities.Currency
 import io.horizontalsystems.bankwallet.modules.market.MarketItem
-import io.horizontalsystems.bankwallet.modules.market.SortingField
-import io.horizontalsystems.bankwallet.modules.market.sort
-import io.horizontalsystems.core.entities.Currency
-import io.horizontalsystems.marketkit.MarketKit
-import io.reactivex.Single
+import io.horizontalsystems.bankwallet.modules.market.filters.TimePeriod
+import kotlinx.coroutines.rx2.await
 
 class MarketFavoritesRepository(
-    private val kit: MarketKit,
+    private val marketKit: MarketKitWrapper,
     private val manager: MarketFavoritesManager
 ) {
-    private var cache: List<MarketItem> = listOf()
-
     val dataUpdatedObservable by manager::dataUpdatedAsync
 
-    private fun getFavorites(
-        forceRefresh: Boolean,
-        currency: Currency
-    ): List<MarketItem> =
-        if (forceRefresh) {
-            val favoriteCoins = manager.getAll()
-            var marketItems = listOf<MarketItem>()
-            if (favoriteCoins.isNotEmpty()) {
-                val favoriteCoinUids = favoriteCoins.map { it.coinUid }
-                marketItems = kit.marketInfosSingle(favoriteCoinUids, currency.code).blockingGet()
-                    .map { marketInfo ->
-                        MarketItem.createFromCoinMarket(marketInfo, currency)
-                    }
-            }
-            cache = marketItems
-            marketItems
-        } else {
-            cache
-        }
-
-    fun get(
-        sortingField: SortingField,
+    private suspend fun getFavorites(
         currency: Currency,
-        forceRefresh: Boolean
-    ): Single<List<MarketItem>> =
-        Single.create { emitter ->
-            try {
-                val marketItems = getFavorites(forceRefresh, currency)
-                emitter.onSuccess(
-                    marketItems.sort(sortingField)
+        period: TimePeriod
+    ): List<MarketItem> {
+        val favoriteCoins = manager.getAll()
+        if (favoriteCoins.isEmpty()) return listOf()
+
+        val favoriteCoinUids = favoriteCoins.map { it.coinUid }
+        return marketKit
+            .marketInfosSingle(favoriteCoinUids, currency.code).await()
+            .map { marketInfo ->
+                MarketItem.createFromCoinMarket(
+                    marketInfo = marketInfo,
+                    currency = currency,
+                    period = period
                 )
-            } catch (error: Throwable) {
-                emitter.onError(error)
             }
-        }
+    }
+
+    fun getSignals(uids: List<String>) = marketKit.getCoinSignalsSingle(uids)
+
+    suspend fun get(period: TimePeriod, currency: Currency): List<MarketItem> {
+        return getFavorites(currency, period)
+    }
 
     fun removeFavorite(uid: String) {
         manager.remove(uid)

@@ -15,25 +15,19 @@ object TermsModule {
     }
 
     enum class TermType(val key: String) {
-        Academy("academy"),
-        Backup("backup"),
-        Owner("owner"),
-        Recover("recover"),
-        Phone("phone"),
-        Root("root"),
-        Bugs("bugs"),
-        Pin("pin");
+        Backup("term_backup"),
+        DisablingPin("term_disabling_pin"),
+        PrivacyNotice("term_privacy_notice"),
+        MonetizationDisclosure("term_monetization_disclosure"),
+        OpenSource("term_open_source");
 
         val description: Int
             get() = when (this) {
-                Academy -> R.string.SettingsTerms_TermAcademy
-                Backup -> R.string.SettingsTerms_TermBackup
-                Owner -> R.string.SettingsTerms_TermOwner
-                Recover -> R.string.SettingsTerms_TermRecover
-                Phone -> R.string.SettingsTerms_TermPhone
-                Root -> R.string.SettingsTerms_TermRoot
-                Bugs -> R.string.SettingsTerms_TermBugs
-                Pin -> R.string.Settings_TermsPin
+                Backup -> R.string.SettingsTerms_Backup
+                DisablingPin -> R.string.SettingsTerms_DisablingPin
+                PrivacyNotice -> R.string.SettingsTerms_PrivacyNotice
+                MonetizationDisclosure -> R.string.SettingsTerms_MonetizationDisclosure
+                OpenSource -> R.string.SettingsTerms_OpenSource
             }
     }
 

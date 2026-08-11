@@ -1,121 +1,166 @@
 package io.horizontalsystems.bankwallet.modules.createaccount
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.core.view.isVisible
-import androidx.fragment.app.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.core.setOnSingleClickListener
-import io.horizontalsystems.bankwallet.databinding.FragmentCreateAccountBinding
-import io.horizontalsystems.bankwallet.ui.selector.SelectorOptionTextViewHolderFactory
-import io.horizontalsystems.bankwallet.ui.selector.SelectorPopupDialog
-import io.horizontalsystems.bankwallet.ui.selector.ViewItemWrapper
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.composablePage
+import io.horizontalsystems.bankwallet.core.getInput
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.core.stats.statAccountType
+import io.horizontalsystems.bankwallet.modules.manageaccounts.ManageAccountsModule
+import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
+import io.horizontalsystems.bankwallet.ui.compose.components.CellSingleLineLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.FormsInput
+import io.horizontalsystems.bankwallet.ui.compose.components.HeaderText
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_leah
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 import io.horizontalsystems.core.helpers.HudHelper
+import kotlinx.coroutines.delay
 
-class CreateAccountFragment : BaseFragment() {
-    private val viewModel by viewModels<CreateAccountViewModel> { CreateAccountModule.Factory() }
+class CreateAccountFragment : BaseComposeFragment() {
 
-    private var _binding: FragmentCreateAccountBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentCreateAccountBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
+    @Composable
+    override fun GetContent(navController: NavController) {
+        val input = navController.getInput<ManageAccountsModule.Input>()
+        val popUpToInclusiveId = input?.popOffOnSuccess ?: R.id.createAccountFragment
+        val inclusive = input?.popOffInclusive ?: true
+        CreateAccountNavHost(navController, popUpToInclusiveId, inclusive)
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
+}
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        binding.toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
+@Composable
+private fun CreateAccountNavHost(
+    fragmentNavController: NavController,
+    popUpToInclusiveId: Int,
+    inclusive: Boolean
+) {
+    val navController = rememberNavController()
+    NavHost(
+        navController = navController,
+        startDestination = "create_account_intro",
+    ) {
+        composable("create_account_intro") {
+            CreateAccountIntroScreen(
+                openCreateAdvancedScreen = { navController.navigate("create_account_advanced") },
+                onBackClick = { fragmentNavController.popBackStack() },
+                onFinish = { fragmentNavController.popBackStack(popUpToInclusiveId, inclusive) },
+            )
         }
-        binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.create -> {
-                    viewModel.onClickCreate()
-                    true
+        composablePage("create_account_advanced") {
+            CreateAccountAdvancedScreen(
+                onBackClick = { navController.popBackStack() },
+                onFinish = { fragmentNavController.popBackStack(popUpToInclusiveId, inclusive) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateAccountIntroScreen(
+    openCreateAdvancedScreen: () -> Unit,
+    onBackClick: () -> Unit,
+    onFinish: () -> Unit
+) {
+    val viewModel = viewModel<CreateAccountViewModel>(factory = CreateAccountModule.Factory())
+    val view = LocalView.current
+
+    LaunchedEffect(viewModel.success) {
+        viewModel.success?.let { accountType ->
+            HudHelper.showSuccessMessage(
+                contenView = view,
+                resId = R.string.Hud_Text_Created,
+                icon = R.drawable.icon_add_to_wallet_24,
+                iconTint = R.color.white
+            )
+            delay(300)
+
+            onFinish.invoke()
+            viewModel.onSuccessMessageShown()
+
+            stat(
+                page = StatPage.NewWallet,
+                event = StatEvent.CreateWallet(accountType.statAccountType)
+            )
+        }
+    }
+
+    HSScaffold(
+        title = stringResource(R.string.ManageAccounts_CreateNewWallet),
+        onBack = onBackClick,
+        menuItems = listOf(
+            MenuItem(
+                title = TranslatableString.ResString(R.string.Button_Create),
+                onClick = viewModel::createAccount,
+                tint = ComposeAppTheme.colors.jacob
+            )
+        ),
+    ) {
+        Column {
+            VSpacer(12.dp)
+
+            HeaderText(stringResource(id = R.string.ManageAccount_Name))
+            FormsInput(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                initial = viewModel.accountName,
+                pasteEnabled = false,
+                hint = viewModel.defaultAccountName,
+                onValueChange = viewModel::onChangeAccountName
+            )
+
+            VSpacer(32.dp)
+
+            CellSingleLineLawrenceSection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable {
+                            openCreateAdvancedScreen.invoke()
+
+                            stat(
+                                page = StatPage.NewWallet,
+                                event = StatEvent.Open(StatPage.NewWalletAdvanced)
+                            )
+                        }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    body_leah(text = stringResource(R.string.Button_Advanced))
+                    Spacer(modifier = Modifier.weight(1f))
+                    Image(
+                        modifier = Modifier.size(20.dp),
+                        painter = painterResource(id = R.drawable.ic_arrow_right),
+                        contentDescription = null,
+                    )
                 }
-                else -> false
             }
-        }
 
-        viewModel.kindLiveData.observe(viewLifecycleOwner) {
-            binding.kind.showValue(it)
-        }
-
-        viewModel.inputsVisibleLiveData.observe(viewLifecycleOwner) {
-            binding.passphrase.isVisible = it
-            binding.passphraseConfirm.isVisible = it
-            binding.passphraseDescription.isVisible = it
-        }
-
-        viewModel.finishLiveEvent.observe(viewLifecycleOwner) {
-            findNavController().popBackStack()
-            HudHelper.showSuccessMessage(requireView(), getString(R.string.Hud_Text_Created))
-        }
-
-        viewModel.showErrorLiveEvent.observe(viewLifecycleOwner) {
-            HudHelper.showErrorMessage(requireView(), it)
-        }
-
-        viewModel.passphraseCautionLiveData.observe(viewLifecycleOwner) {
-            binding.passphrase.setError(it)
-        }
-
-        viewModel.passphraseConfirmationCautionLiveData.observe(viewLifecycleOwner) {
-            binding.passphraseConfirm.setError(it)
-        }
-
-        viewModel.clearInputsLiveEvent.observe(viewLifecycleOwner) {
-            binding.passphrase.setText(null)
-            binding.passphraseConfirm.setText(null)
-        }
-
-        binding.kind.setOnSingleClickListener {
-            val dialog = SelectorPopupDialog<ViewItemWrapper<CreateAccountModule.Kind>>()
-
-            dialog.titleText = getString(R.string.CreateWallet_Mnemonic)
-            dialog.items = viewModel.kindViewItems
-            dialog.selectedItem = viewModel.selectedKindViewItem
-            dialog.onSelectListener = {
-                viewModel.selectedKindViewItem = it
-            }
-            dialog.itemViewHolderFactory = SelectorOptionTextViewHolderFactory()
-
-            dialog.show(childFragmentManager, "selector_dialog")
-        }
-
-        binding.passphraseToggle.setOnCheckedChangeListenerSingle {
-            viewModel.onTogglePassphrase(it)
-        }
-
-        binding.passphrase.onTextChange { old, new ->
-            if (viewModel.validatePassphrase(new)) {
-                viewModel.onChangePassphrase(new ?: "")
-            } else {
-                binding.passphrase.revertText(old)
-            }
-        }
-
-        binding.passphraseConfirm.onTextChange { old, new ->
-            if (viewModel.validatePassphraseConfirmation(new)) {
-                viewModel.onChangePassphraseConfirmation(new ?: "")
-            } else {
-                binding.passphraseConfirm.revertText(old)
-            }
+            VSpacer(32.dp)
         }
     }
 }

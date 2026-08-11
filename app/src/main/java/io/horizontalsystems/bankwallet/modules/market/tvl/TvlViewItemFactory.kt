@@ -2,7 +2,7 @@ package io.horizontalsystems.bankwallet.modules.market.tvl
 
 import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.core.iconPlaceholder
-import io.horizontalsystems.bankwallet.core.iconUrl
+import io.horizontalsystems.bankwallet.core.imageUrl
 import io.horizontalsystems.bankwallet.ui.compose.Select
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
 
@@ -30,11 +30,14 @@ class TvlViewItemFactory {
                 tvlChangeAmount = item.diff,
                 rank = item.rank,
                 name = item.fullCoin?.coin?.name ?: item.name,
-                chain = if (item.chains.size > 1)
+                chain = if (item.chains.size > 1) {
                     TranslatableString.ResString(R.string.TvlRank_MultiChain)
-                else
-                    TranslatableString.PlainString(item.chains.first()),
-                iconUrl = item.fullCoin?.coin?.iconUrl ?: item.iconUrl,
+                } else if(item.chains.size == 1) {
+                    TranslatableString.PlainString(item.chains.first())
+                } else {
+                    TranslatableString.PlainString("")
+                },
+                iconUrl = item.fullCoin?.coin?.imageUrl ?: item.iconUrl,
                 iconPlaceholder = item.fullCoin?.iconPlaceholder
             )
 

@@ -1,89 +1,140 @@
 package io.horizontalsystems.bankwallet.modules.manageaccount
 
-import androidx.lifecycle.MutableLiveData
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import io.horizontalsystems.bankwallet.core.Clearable
-import io.horizontalsystems.bankwallet.core.subscribeIO
+import androidx.lifecycle.viewModelScope
+import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.bankwallet.core.IAccountManager
 import io.horizontalsystems.bankwallet.entities.Account
-import io.horizontalsystems.core.SingleLiveEvent
-import io.horizontalsystems.marketkit.models.PlatformCoin
-import io.reactivex.disposables.CompositeDisposable
+import io.horizontalsystems.bankwallet.entities.AccountType
+import io.horizontalsystems.bankwallet.modules.balance.headerNote
+import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule.BackupItem
+import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule.KeyAction
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.reactive.asFlow
 
 class ManageAccountViewModel(
-        private val service: ManageAccountService,
-        private val clearables: List<Clearable>
+    accountId: String,
+    private val accountManager: IAccountManager
 ) : ViewModel() {
-    val disposable = CompositeDisposable()
 
-    val keyActionStateLiveData = MutableLiveData<KeyActionState>()
-    val saveEnabledLiveData = MutableLiveData<Boolean>()
-    val finishLiveEvent = SingleLiveEvent<Unit>()
-    val additionalViewItemsLiveData = MutableLiveData<List<AdditionalViewItem>>()
+    val account: Account = accountManager.account(accountId)!!
 
-    val account: Account
-        get() = service.account
+    var viewState by mutableStateOf(
+        ManageAccountModule.ViewState(
+            title = account.name,
+            newName = account.name,
+            canSave = false,
+            closeScreen = false,
+            headerNote = account.headerNote(),
+            keyActions = getKeyActions(account),
+            backupActions = getBackupItems(account),
+        )
+    )
+        private set
+
+    private var newName = account.name
 
     init {
-        service.stateObservable
-                .subscribeIO { syncState(it) }
-                .let { disposable.add(it) }
-        service.accountObservable
-                .subscribeIO { syncAccount(it) }
-                .let { disposable.add(it) }
-        service.accountDeletedObservable
-                .subscribeIO { finishLiveEvent.postValue(Unit) }
-                .let { disposable.add(it) }
-
-        syncState(service.state)
-        syncAccount(service.account)
-        syncAccountSettings()
-    }
-
-    private fun syncState(state: ManageAccountService.State) {
-        when (state) {
-            ManageAccountService.State.CanSave -> saveEnabledLiveData.postValue(true)
-            ManageAccountService.State.CannotSave -> saveEnabledLiveData.postValue(false)
+        viewModelScope.launch {
+            accountManager.accountsFlowable.asFlow()
+                .collect { handleUpdatedAccounts(it) }
         }
     }
 
-    private fun syncAccount(account: Account) {
-        val keyActionState = when {
-            account.isWatchAccount -> KeyActionState.None
-            account.isBackedUp -> KeyActionState.ShowRecoveryPhrase
-            else -> KeyActionState.BackupRecoveryPhrase
-        }
-        keyActionStateLiveData.postValue(keyActionState)
-    }
-
-    private fun syncAccountSettings() {
-        val additionalViewItems = service.accountSettingsInfo.map { (platformCoin, restoreSettingType, value) ->
-            AdditionalViewItem(platformCoin, service.getSettingsTitle(restoreSettingType, platformCoin), value)
-        }
-        additionalViewItemsLiveData.postValue(additionalViewItems)
-    }
-
-    fun onChange(name: String?) {
-        service.setName(name ?: "")
+    fun onChange(name: String) {
+        newName = name.trim().replace("\n", " ")
+        val canSave = newName != account.name && newName.isNotEmpty()
+        viewState = viewState.copy(
+            canSave = canSave,
+            newName = newName
+        )
     }
 
     fun onSave() {
-        service.saveAccount()
-        finishLiveEvent.postValue(Unit)
+        val account = account.copy(name = newName)
+        accountManager.update(account)
+        viewState = viewState.copy(closeScreen = true)
     }
 
-    override fun onCleared() {
-        disposable.clear()
-        clearables.forEach(Clearable::clear)
+    fun onClose() {
+        viewState = viewState.copy(closeScreen = false)
     }
 
-    enum class KeyActionState {
-        None, ShowRecoveryPhrase, BackupRecoveryPhrase
+    private fun getBackupItems(account: Account): List<BackupItem> {
+        if (account.isWatchAccount) {
+            return emptyList()
+        }
+        if (account.type is AccountType.HdExtendedKey
+            || account.type is AccountType.EvmPrivateKey
+            || account.type is AccountType.StellarSecretKey
+        ) {
+            return listOf(BackupItem.LocalBackup(false))
+        }
+
+        val items = mutableListOf<BackupItem>()
+        if (!account.isBackedUp && !account.isFileBackedUp) {
+            items.add(BackupItem.ManualBackup(true))
+            items.add(BackupItem.LocalBackup(true))
+            items.add(BackupItem.InfoText(R.string.BackupRecoveryPhrase_BackupRequiredText))
+        } else {
+            items.add(BackupItem.ManualBackup(showAttention = !account.isBackedUp, completed = account.isBackedUp))
+            items.add(BackupItem.LocalBackup(false))
+            items.add(BackupItem.InfoText(R.string.BackupRecoveryPhrase_BackupRecomendedText))
+        }
+
+        return items
     }
 
-    data class AdditionalViewItem(
-        val platformCoin: PlatformCoin,
-        val title: String,
-        val value: String
-    )
+    private fun getKeyActions(account: Account): List<KeyAction> {
+        if (!account.isBackedUp && !account.isFileBackedUp) {
+            return emptyList()
+        }
+        return when (account.type) {
+            is AccountType.Mnemonic -> listOf(
+                KeyAction.RecoveryPhrase,
+                KeyAction.PrivateKeys,
+                KeyAction.PublicKeys,
+            )
+
+            is AccountType.EvmPrivateKey -> listOf(
+                KeyAction.PrivateKeys,
+                KeyAction.PublicKeys,
+            )
+
+            is AccountType.StellarSecretKey -> listOf(
+                KeyAction.PrivateKeys
+            )
+
+            is AccountType.EvmAddress -> listOf()
+            is AccountType.SolanaAddress -> listOf()
+            is AccountType.TronAddress -> listOf()
+            is AccountType.TonAddress -> listOf()
+            is AccountType.StellarAddress -> listOf()
+            is AccountType.BitcoinAddress -> listOf()
+            is AccountType.HdExtendedKey -> {
+                if (account.type.hdExtendedKey.isPublic) {
+                    listOf(KeyAction.PublicKeys)
+                } else {
+                    listOf(KeyAction.PrivateKeys, KeyAction.PublicKeys)
+                }
+            }
+            is AccountType.MoneroWatchAccount -> listOf()
+        }
+    }
+
+    private fun handleUpdatedAccounts(accounts: List<Account>) {
+        val account = accounts.find { it.id == account.id }
+        viewState = if (account != null) {
+            viewState.copy(
+                keyActions = getKeyActions(account),
+                backupActions = getBackupItems(account)
+            )
+        } else {
+            viewState.copy(closeScreen = true)
+        }
+    }
 
 }

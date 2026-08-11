@@ -4,23 +4,23 @@ import android.os.Parcelable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import coil.compose.rememberImagePainter
+import coil.compose.rememberAsyncImagePainter
 import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.core.App
-import io.horizontalsystems.bankwallet.core.iconPlaceholder
-import io.horizontalsystems.bankwallet.core.iconUrl
+import io.horizontalsystems.bankwallet.entities.Currency
 import io.horizontalsystems.bankwallet.entities.CurrencyValue
-import io.horizontalsystems.bankwallet.modules.market.advancedsearch.TimePeriod
+import io.horizontalsystems.bankwallet.modules.market.filters.TimePeriod
+import io.horizontalsystems.bankwallet.modules.settings.appearance.PriceChangeInterval
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
 import io.horizontalsystems.bankwallet.ui.compose.WithTranslatableTitle
-import io.horizontalsystems.core.entities.Currency
 import io.horizontalsystems.marketkit.models.FullCoin
+import io.horizontalsystems.marketkit.models.MarketGlobal
 import io.horizontalsystems.marketkit.models.MarketInfo
+import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import java.math.BigDecimal
 
@@ -30,19 +30,33 @@ object MarketModule {
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val service = MarketService(App.marketStorage, App.localStorage)
-            return MarketViewModel(service) as T
+            return MarketViewModel(
+                App.marketStorage,
+                App.marketKit,
+                App.currencyManager,
+                App.localStorage
+            ) as T
         }
 
     }
 
-    enum class Tab(@StringRes val titleResId: Int) {
-        Overview(R.string.Market_Tab_Overview),
+    data class UiState(
+        val selectedTab: Tab,
+        val marketGlobal: MarketGlobal?,
+        val currency: Currency
+    )
+
+    enum class Tab(@StringRes val titleResId: Int, val premium: Boolean = false)  {
+        Coins(R.string.Market_Tab_Coins),
+        Watchlist(R.string.Market_Tab_Watchlist),
+        Earn(R.string.Market_Tab_Earn, true),
+        Sectors(R.string.Market_Tab_Sectors),
         Posts(R.string.Market_Tab_Posts),
-        Watchlist(R.string.Market_Tab_Watchlist);
+        Platform(R.string.Market_Tab_Platform),
+        Pairs(R.string.Market_Tab_Pairs);
 
         companion object {
-            private val map = values().associateBy(Tab::name)
+            private val map = entries.associateBy(Tab::name)
 
             fun fromString(type: String?): Tab? = map[type]
         }
@@ -65,20 +79,22 @@ data class MarketItem(
     val volume: CurrencyValue,
     val rate: CurrencyValue,
     val diff: BigDecimal?,
-    val marketCap: CurrencyValue
+    val marketCap: CurrencyValue,
+    val rank: Int?
 ) {
     companion object {
         fun createFromCoinMarket(
             marketInfo: MarketInfo,
             currency: Currency,
-            pricePeriod: TimePeriod = TimePeriod.TimePeriod_1D
+            period: TimePeriod = TimePeriod.TimePeriod_1D
         ): MarketItem {
             return MarketItem(
-                marketInfo.fullCoin,
-                CurrencyValue(currency, marketInfo.totalVolume ?: BigDecimal.ZERO),
-                CurrencyValue(currency, marketInfo.price ?: BigDecimal.ZERO),
-                marketInfo.priceChangeValue(pricePeriod),
-                CurrencyValue(currency, marketInfo.marketCap ?: BigDecimal.ZERO)
+                fullCoin = marketInfo.fullCoin,
+                volume = CurrencyValue(currency, marketInfo.totalVolume ?: BigDecimal.ZERO),
+                rate = CurrencyValue(currency, marketInfo.price ?: BigDecimal.ZERO),
+                diff = marketInfo.priceChangeValue(period),
+                marketCap = CurrencyValue(currency, marketInfo.marketCap ?: BigDecimal.ZERO),
+                rank = marketInfo.marketCapRank
             )
         }
     }
@@ -126,23 +142,39 @@ enum class MarketField(@StringRes val titleResId: Int) : WithTranslatableTitle, 
 }
 
 @Parcelize
-enum class TopMarket(val value: Int) : WithTranslatableTitle, Parcelable {
-    Top250(250), Top500(500), Top1000(1000);
+enum class TopMarket(val value: Int, val titleResId: Int) : WithTranslatableTitle, Parcelable {
+    Top100(100, R.string.Market_Top_100),
+    Top200(200, R.string.Market_Top_200),
+    Top300(300, R.string.Market_Top_300),
+    Top500(500, R.string.Market_Top_500);
 
-    fun next() = values()[if (ordinal == values().size - 1) 0 else ordinal + 1]
+    fun next() = entries[if (ordinal == entries.size - 1) 0 else ordinal + 1]
 
     override val title: TranslatableString
-        get() = TranslatableString.PlainString(value.toString())
+        get() = TranslatableString.ResString(titleResId)
 }
 
 sealed class ImageSource {
     class Local(@DrawableRes val resId: Int) : ImageSource()
-    class Remote(val url: String, @DrawableRes val placeholder: Int = R.drawable.ic_placeholder) : ImageSource()
+    class Remote(
+        val url: String,
+        @DrawableRes
+        val placeholder: Int = R.drawable.ic_placeholder,
+        val alternativeUrl: String? = null
+    ) : ImageSource()
 
     @Composable
     fun painter(): Painter = when (this) {
         is Local -> painterResource(resId)
-        is Remote -> rememberImagePainter(url, builder = { error(placeholder) })
+        is Remote -> rememberAsyncImagePainter(
+            model = url,
+            error = alternativeUrl?.let {
+                rememberAsyncImagePainter(
+                    model = alternativeUrl,
+                    error = painterResource(placeholder)
+                )
+            } ?: painterResource(placeholder)
+        )
     }
 }
 
@@ -159,93 +191,7 @@ sealed class Value {
 sealed class MarketDataValue {
     class MarketCap(val value: String) : MarketDataValue()
     class Volume(val value: String) : MarketDataValue()
-    class Diff(val value: BigDecimal?) : MarketDataValue()
-    class DiffNew(val value: Value) : MarketDataValue()
-}
-
-@Immutable
-data class MarketViewItem(
-    val fullCoin: FullCoin,
-    val coinRate: String,
-    val marketDataValue: MarketDataValue,
-    val rank: String?,
-    val favorited: Boolean,
-) {
-
-    val coinUid: String
-        get() = fullCoin.coin.uid
-
-    val coinCode: String
-        get() = fullCoin.coin.code
-
-    val coinName: String
-        get() = fullCoin.coin.name
-
-    val iconUrl: String
-        get() = fullCoin.coin.iconUrl
-
-    val iconPlaceHolder: Int
-        get() = fullCoin.iconPlaceholder
-
-    fun areItemsTheSame(other: MarketViewItem): Boolean {
-        return fullCoin.coin == other.fullCoin.coin
-    }
-
-    fun areContentsTheSame(other: MarketViewItem): Boolean {
-        return this == other
-    }
-
-    companion object {
-        fun create(
-            marketItem: MarketItem,
-            marketField: MarketField,
-            favorited: Boolean = false
-        ): MarketViewItem {
-            val marketDataValue = when (marketField) {
-                MarketField.MarketCap -> {
-                    val (shortenValue, suffix) = App.numberFormatter.shortenValue(
-                        marketItem.marketCap.value
-                    )
-                    val marketCapFormatted = App.numberFormatter.formatFiat(
-                        shortenValue,
-                        marketItem.marketCap.currency.symbol,
-                        0,
-                        2
-                    ) + " $suffix"
-
-                    MarketDataValue.MarketCap(marketCapFormatted)
-                }
-                MarketField.Volume -> {
-                    val (shortenValue, suffix) = App.numberFormatter.shortenValue(
-                        marketItem.volume.value
-                    )
-                    val volumeFormatted = App.numberFormatter.formatFiat(
-                        shortenValue,
-                        marketItem.volume.currency.symbol,
-                        0,
-                        2
-                    ) + " $suffix"
-
-                    MarketDataValue.Volume(volumeFormatted)
-                }
-                MarketField.PriceDiff -> {
-                    MarketDataValue.Diff(marketItem.diff)
-                }
-            }
-            return MarketViewItem(
-                marketItem.fullCoin,
-                App.numberFormatter.formatFiat(
-                    marketItem.rate.value,
-                    marketItem.rate.currency.symbol,
-                    0,
-                    6
-                ),
-                marketDataValue,
-                marketItem.fullCoin.coin.marketCapRank?.toString(),
-                favorited
-            )
-        }
-    }
+    class Diff(val value: Value) : MarketDataValue()
 }
 
 inline fun <T, R : Comparable<R>> Iterable<T>.sortedByDescendingNullLast(crossinline selector: (T) -> R?): List<T> {
@@ -257,10 +203,31 @@ inline fun <T, R : Comparable<R>> Iterable<T>.sortedByNullLast(crossinline selec
 }
 
 fun MarketInfo.priceChangeValue(period: TimePeriod) = when (period) {
-    TimePeriod.TimePeriod_1D -> priceChange24h
+    TimePeriod.TimePeriod_1D -> {
+        when(App.priceManager.priceChangeInterval) {
+            PriceChangeInterval.LAST_24H ->  priceChange24h
+            PriceChangeInterval.FROM_UTC_MIDNIGHT -> priceChange1d
+        }
+    }
     TimePeriod.TimePeriod_1W -> priceChange7d
     TimePeriod.TimePeriod_2W -> priceChange14d
     TimePeriod.TimePeriod_1M -> priceChange30d
+    TimePeriod.TimePeriod_3M -> priceChange90d
     TimePeriod.TimePeriod_6M -> priceChange200d
     TimePeriod.TimePeriod_1Y -> priceChange1y
+    TimePeriod.TimePeriod_2Y -> priceChange2y
+    TimePeriod.TimePeriod_3Y -> priceChange3y
+    TimePeriod.TimePeriod_4Y -> priceChange4y
+    TimePeriod.TimePeriod_5Y -> priceChange5y
+}
+
+@Parcelize
+enum class TimeDuration(val titleResId: Int) : WithTranslatableTitle, Parcelable {
+    OneDay(R.string.Market_Filter_TimePeriod_1D),
+    SevenDay(R.string.Market_Filter_TimePeriod_1W),
+    ThirtyDay(R.string.Market_Filter_TimePeriod_1M),
+    ThreeMonths(R.string.Market_Filter_TimePeriod_3M);
+
+    @IgnoredOnParcel
+    override val title = TranslatableString.ResString(titleResId)
 }

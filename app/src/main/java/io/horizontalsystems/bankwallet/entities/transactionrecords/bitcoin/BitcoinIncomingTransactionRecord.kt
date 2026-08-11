@@ -3,11 +3,11 @@ package io.horizontalsystems.bankwallet.entities.transactionrecords.bitcoin
 import io.horizontalsystems.bankwallet.entities.TransactionValue
 import io.horizontalsystems.bankwallet.modules.transactions.TransactionLockInfo
 import io.horizontalsystems.bankwallet.modules.transactions.TransactionSource
-import io.horizontalsystems.marketkit.models.PlatformCoin
+import io.horizontalsystems.marketkit.models.Token
 import java.math.BigDecimal
 
 class BitcoinIncomingTransactionRecord(
-    coin: PlatformCoin,
+    token: Token,
     uid: String,
     transactionHash: String,
     transactionIndex: Int,
@@ -21,8 +21,9 @@ class BitcoinIncomingTransactionRecord(
     showRawTransaction: Boolean,
     amount: BigDecimal,
     val from: String?,
-    memo: String? = null,
-    source: TransactionSource
+    memo: String?,
+    source: TransactionSource,
+    val to: String? = null
 ) : BitcoinTransactionRecord(
     uid = uid,
     transactionHash = transactionHash,
@@ -30,7 +31,7 @@ class BitcoinIncomingTransactionRecord(
     blockHeight = blockHeight,
     confirmationsThreshold = confirmationsThreshold,
     timestamp = timestamp,
-    fee = fee?.let { TransactionValue.CoinValue(coin, it) },
+    fee = fee?.let { TransactionValue.CoinValue(token, it) },
     failed = failed,
     lockInfo = lockInfo,
     conflictingHash = conflictingHash,
@@ -39,7 +40,7 @@ class BitcoinIncomingTransactionRecord(
     source = source
 ) {
 
-    val value: TransactionValue = TransactionValue.CoinValue(coin, amount)
+    val value: TransactionValue = TransactionValue.CoinValue(token, amount)
 
     override val mainValue = value
 

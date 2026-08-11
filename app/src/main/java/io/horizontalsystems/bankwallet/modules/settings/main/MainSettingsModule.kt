@@ -9,25 +9,24 @@ object MainSettingsModule {
     class Factory : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val service = MainSettingsService(
-                App.localStorage,
+            val viewModel = MainSettingsViewModel(
                 App.backupManager,
-                App.languageManager,
                 App.systemInfoManager,
-                App.currencyManager,
                 App.termsManager,
                 App.pinComponent,
-                App.wc1SessionManager,
-                App.wc2SessionManager,
-                App.wc1Manager
-            )
-            val viewModel = MainSettingsViewModel(
-                service,
-                App.appConfigProvider.companyWebPageLink,
+                App.wcSessionManager,
+                App.wcManager,
+                App.accountManager,
+                App.appConfigProvider,
             )
 
             return viewModel as T
         }
+    }
+
+    sealed class CounterType {
+        class SessionCounter(val number: Int) : CounterType()
+        class PendingRequestCounter(val number: Int) : CounterType()
     }
 
 }

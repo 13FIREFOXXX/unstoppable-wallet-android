@@ -1,68 +1,36 @@
 package io.horizontalsystems.bankwallet.modules.evmfee.legacy
 
-import io.horizontalsystems.bankwallet.core.Warning
-import io.horizontalsystems.bankwallet.core.subscribeIO
 import io.horizontalsystems.bankwallet.entities.DataState
-import io.horizontalsystems.bankwallet.modules.evmfee.FeeRangeConfig
-import io.horizontalsystems.bankwallet.modules.evmfee.FeeRangeConfig.Bound
+import io.horizontalsystems.bankwallet.modules.evmfee.Bound
 import io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsWarning
 import io.horizontalsystems.bankwallet.modules.evmfee.GasPriceInfo
 import io.horizontalsystems.bankwallet.modules.evmfee.IEvmGasPriceService
 import io.horizontalsystems.ethereumkit.core.LegacyGasPriceProvider
 import io.horizontalsystems.ethereumkit.models.GasPrice
-import io.reactivex.Observable
-import io.reactivex.Single
-import io.reactivex.disposables.Disposable
-import io.reactivex.subjects.PublishSubject
-import java.lang.Long.max
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.await
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 class LegacyGasPriceService(
     private val gasPriceProvider: LegacyGasPriceProvider,
     private val minRecommendedGasPrice: Long? = null,
     private val initialGasPrice: Long? = null,
-) : IEvmGasPriceService {
-
+) : IEvmGasPriceService() {
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
+    private var setGasPriceJob: Job? = null
     private var recommendedGasPrice: Long? = null
-    private var disposable: Disposable? = null
 
-    private val gasPriceRangeConfig = FeeRangeConfig(
-        lowerBound = Bound.Multiplied(BigDecimal(0.6)),
-        upperBound = Bound.Multiplied(BigDecimal(3.0))
-    )
+    private val overpricingBound = Bound.Multiplied(BigDecimal(1.5))
+    private val riskOfStuckBound = Bound.Multiplied(BigDecimal(0.9))
 
-    private val overpricingBound = Bound.Added(2_000_000_000)
-    private val riskOfStuckBound = Bound.Added(-2_000_000_000)
+    private var state: DataState<GasPriceInfo> = DataState.Loading
 
-    override var state: DataState<GasPriceInfo> = DataState.Loading
-        private set(value) {
-            field = value
-            stateSubject.onNext(value)
-        }
+    override fun createState() = state
 
-    private val stateSubject = PublishSubject.create<DataState<GasPriceInfo>>()
-    override val stateObservable: Observable<DataState<GasPriceInfo>>
-        get() = stateSubject
-
-    private val recommendedGasPriceSingle
-        get() = recommendedGasPrice?.let { Single.just(it) }
-            ?: gasPriceProvider.gasPriceSingle()
-                .map { it }
-                .doOnSuccess { gasPrice ->
-                    val adjustedGasPrice = roundToBillionthDigit(max(gasPrice.toLong(), minRecommendedGasPrice ?: 0))
-                    recommendedGasPrice = adjustedGasPrice
-                    syncGasPriceRange(adjustedGasPrice)
-                }
-
-    val defaultGasPriceRange: LongRange = 1_000_000_000..100_000_000_000
-    var gasPriceRange: LongRange? = null
-        private set
-
-    override var isRecommendedGasPriceSelected = true
-        private set
-
-    init {
+    override fun start() {
         if (initialGasPrice != null) {
             setGasPrice(initialGasPrice)
         } else {
@@ -70,76 +38,70 @@ class LegacyGasPriceService(
         }
     }
 
-    fun setRecommended() {
-        isRecommendedGasPriceSelected = true
+    private suspend fun getRecommendedGasPriceSingle(): Long {
+        recommendedGasPrice?.let {
+            return it
+        }
 
-        state = DataState.Loading
-        disposable?.dispose()
+        val gasPrice = gasPriceProvider.gasPriceSingle().await()
+        val adjustedGasPrice = gasPrice.coerceAtLeast(minRecommendedGasPrice ?: 0)
 
-        recommendedGasPriceSingle
-            .subscribeIO({ recommended ->
-                state = DataState.Success(
-                    GasPriceInfo(
-                        gasPrice = GasPrice.Legacy(recommended),
-                        warnings = listOf(),
-                        errors = listOf()
-                    )
-                )
-            }, {
-                state = DataState.Error(it)
-            }).let {
-                disposable = it
-            }
+        recommendedGasPrice = adjustedGasPrice
+
+        return adjustedGasPrice
+    }
+
+    override fun setRecommended() {
+        setGasPriceInternal(null)
     }
 
     fun setGasPrice(value: Long) {
-        isRecommendedGasPriceSelected = false
+        setGasPriceInternal(value)
+    }
 
+    private fun setGasPriceInternal(value: Long?) {
         state = DataState.Loading
-        disposable?.dispose()
+        emitState()
 
-        recommendedGasPriceSingle
-            .subscribeIO({ recommended ->
-                val warnings = mutableListOf<Warning>()
-                val errors = mutableListOf<Throwable>()
+        setGasPriceJob?.cancel()
+        setGasPriceJob = coroutineScope.launch {
+            try {
+                val recommended = getRecommendedGasPriceSingle()
 
-                if (value < riskOfStuckBound.calculate(recommended)) {
-                    warnings.add(FeeSettingsWarning.RiskOfGettingStuck)
+                val gasPriceInfo = if (value == null) {
+                    GasPriceInfo(
+                        gasPrice = GasPrice.Legacy(recommended),
+                        gasPriceDefault = GasPrice.Legacy(recommended),
+                        default = true,
+                        warnings = listOf<FeeSettingsWarning>(),
+                        errors = listOf()
+                    )
+                } else {
+                    val warnings = buildList {
+                        if (value < riskOfStuckBound.calculate(recommended)) {
+                            add(FeeSettingsWarning.RiskOfGettingStuckLegacy)
+                        }
+
+                        if (value >= overpricingBound.calculate(recommended)) {
+                            add(FeeSettingsWarning.Overpricing)
+                        }
+                    }
+
+                    GasPriceInfo(
+                        gasPrice = GasPrice.Legacy(value),
+                        gasPriceDefault = GasPrice.Legacy(recommended),
+                        default = false,
+                        warnings = warnings,
+                        errors = listOf()
+                    )
                 }
 
-                if (value >= overpricingBound.calculate(recommended)) {
-                    warnings.add(FeeSettingsWarning.Overpricing)
-                }
-
-                state = DataState.Success(GasPriceInfo(GasPrice.Legacy(value), warnings, errors))
-            }, {
-                state = DataState.Error(it)
-            }).let {
-                disposable = it
+                state = DataState.Success(gasPriceInfo)
+                emitState()
+            } catch (e: Throwable) {
+                state = DataState.Error(e)
+                emitState()
             }
-    }
-
-    private fun syncGasPriceRange(recommendedGasPrice: Long) {
-        val range = gasPriceRange
-
-        val lowerBound = if (range == null || range.first > recommendedGasPrice) {
-            gasPriceRangeConfig.lowerBound.calculate(recommendedGasPrice)
-        } else {
-            range.first
         }
-
-        val upperBound = if (range == null || range.last < recommendedGasPrice) {
-            gasPriceRangeConfig.upperBound.calculate(recommendedGasPrice)
-        } else {
-            range.last
-        }
-
-        gasPriceRange = lowerBound..upperBound
     }
-
-    private fun roundToBillionthDigit(wei: Long): Long {
-        val gweiFactor = 1_000_000_000
-        return BigDecimal(wei).divide(BigDecimal(gweiFactor), RoundingMode.CEILING).toLong() * gweiFactor
-    }
-
 }

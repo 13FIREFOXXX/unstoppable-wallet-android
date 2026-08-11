@@ -1,147 +1,226 @@
 package io.horizontalsystems.bankwallet.modules.walletconnect.list.ui
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
+import coil.compose.rememberAsyncImagePainter
 import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.modules.walletconnect.list.WalletConnectListModule
-import io.horizontalsystems.bankwallet.modules.walletconnect.list.v1.WalletConnectListViewModel
-import io.horizontalsystems.bankwallet.modules.walletconnect.list.v2.WC2ListViewModel
+import io.horizontalsystems.bankwallet.modules.walletconnect.list.WalletConnectListUiState
+import io.horizontalsystems.bankwallet.modules.walletconnect.list.WalletConnectListViewModel
+import io.horizontalsystems.bankwallet.modules.walletconnect.session.WCRequestViewItem
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.ui.compose.components.HsDivider
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellRightNavigation
+import io.horizontalsystems.bankwallet.uiv3.components.cell.hs
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonSize
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonVariant
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSIconButton
+import io.horizontalsystems.core.helpers.HudHelper
 
 @Composable
 fun WCSessionList(
-    viewModelWc2: WC2ListViewModel,
-    viewModelWc1: WalletConnectListViewModel,
-    navController: NavController
+    viewModel: WalletConnectListViewModel,
+    onSessionDeleteClick: (WalletConnectListModule.SessionViewItem) -> Unit,
+    onRequestClick:(WCRequestViewItem) -> Unit,
 ) {
+    val uiState by viewModel.uiState.collectAsState(initial = WalletConnectListUiState())
     var revealedCardId by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn {
-        viewModelWc2.sectionItem?.let { section ->
-            WCSection(
-                section,
-                navController,
-                revealedCardId,
-                onReveal = { id ->
-                    if (revealedCardId != id) {
-                        revealedCardId = id
-                    }
-                },
-                onConceal = {
-                    revealedCardId = null
-                },
-                onDelete = { viewModelWc2.onDelete(it) }
-            )
+    uiState.showError?.let { message ->
+        val view = LocalView.current
+        HudHelper.showErrorMessage(view, text = message)
+        viewModel.errorShown()
+    }
+
+    LazyColumn(contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)) {
+        WCSection(
+            uiState.sessionViewItems,
+            onRequestClick = onRequestClick,
+            onDelete = onSessionDeleteClick
+        )
+        item {
+            if (uiState.sessionViewItems.isNotEmpty()) {
+                VSpacer(32.dp)
+            }
         }
-        viewModelWc1.sectionItem?.let { section ->
-            WCSection(
-                section,
-                navController,
-                revealedCardId,
-                onReveal = { id ->
-                    if (revealedCardId != id) {
-                        revealedCardId = id
-                    }
-                },
-                onConceal = {
-                    revealedCardId = null
-                },
-                onDelete = { viewModelWc1.onDelete(it) }
-            )
-        }
+
+        //todo remove it from viewmodel too
+//        val pairingsNumber = uiState.pairingsNumber
+//        if (pairingsNumber > 0) {
+//            item {
+//                CellSingleLineLawrenceSection {
+//                    Row(
+//                        modifier = Modifier
+//                            .fillMaxSize()
+//                            .clickable {
+//                                navController.slideFromRight(R.id.wcPairingsFragment)
+//                            }
+//                            .padding(horizontal = 16.dp),
+//                        verticalAlignment = Alignment.CenterVertically
+//                    ) {
+//                        body_leah(text = stringResource(R.string.WalletConnect_Pairings))
+//                        Spacer(modifier = Modifier.weight(1f))
+//                        subhead1_grey(text = pairingsNumber.toString())
+//                        Spacer(modifier = Modifier.width(8.dp))
+//                        Image(
+//                            painter = painterResource(id = R.drawable.ic_arrow_right),
+//                            contentDescription = null
+//                        )
+//                    }
+//                }
+//                Spacer(modifier = Modifier.height(32.dp))
+//            }
+//        }
     }
 }
 
 private fun LazyListScope.WCSection(
-    section: WalletConnectListModule.Section,
-    navController: NavController,
-    revealedCardId: String?,
-    onReveal: (String) -> Unit,
-    onConceal: () -> Unit,
-    onDelete: (String) -> Unit
+    viewItems: List<WalletConnectListModule.SessionViewItem>,
+    onDelete: (WalletConnectListModule.SessionViewItem) -> Unit,
+    onRequestClick: (WCRequestViewItem) -> Unit
 ) {
-    item {
-        Text(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp),
-            text = stringResource(section.version.value),
-            style = ComposeAppTheme.typography.subhead1,
-            color = ComposeAppTheme.colors.grey
+    itemsIndexed(viewItems, key = { _, item -> item.sessionTopic }) { index, item ->
+        val showDivider = showDivider(viewItems.size, index)
+        val shape = getShape(viewItems.size, index)
+        DappCell(
+            session = item,
+            onDeleteClick = onDelete,
+            onRequestsClick = onRequestClick
         )
+//        Box(
+//            modifier = Modifier.fillMaxWidth(),
+//            contentAlignment = Alignment.Center
+//        ) {
+//            ActionsRow(
+//                content = {
+//                    HsIconButton(
+//                        modifier = Modifier
+//                            .fillMaxHeight()
+//                            .width(88.dp),
+//                        onClick = { onDelete(item.sessionTopic) },
+//                        content = {
+//                            Icon(
+//                                painter = painterResource(id = R.drawable.ic_circle_minus_24),
+//                                tint = ComposeAppTheme.colors.grey,
+//                                contentDescription = "delete",
+//                            )
+//                        }
+//                    )
+//                },
+//            )
+//            DraggableCardSimple(
+//                key = item.sessionTopic,
+//                isRevealed = revealedCardId == item.sessionTopic,
+//                cardOffset = 72f,
+//                onReveal = { onReveal(item.sessionTopic) },
+//                onConceal = onConceal,
+//                content = {
+//                    WCSessionCell(
+//                        shape = shape,
+//                        showDivider = showDivider,
+//                        session = item,
+//                        navController = navController
+//                    )
+//                }
+//            )
+//        }
     }
-    section.pendingRequests?.let {
-        item {
-            PendingRequestsCell(it, navController)
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-    }
-    itemsIndexed(section.sessions, key = { _, item -> item.sessionId }) { index, item ->
-        val showDivider = showDivider(section.sessions.size, index)
-        val shape = getShape(section.sessions.size, index)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            ActionsRow(
-                content = {
-                    IconButton(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(88.dp),
-                        onClick = { onDelete(item.sessionId) },
-                        content = {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_circle_minus_24),
-                                tint = Color.Gray,
-                                contentDescription = "delete",
-                            )
-                        }
+}
+
+@Composable
+fun DappCell(
+    session: WalletConnectListModule.SessionViewItem,
+    onDeleteClick: (WalletConnectListModule.SessionViewItem) -> Unit,
+    onRequestsClick: (WCRequestViewItem) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .padding(vertical = 8.dp, horizontal = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ComposeAppTheme.colors.lawrence)
+    ) {
+        CellPrimary(
+            left = {
+                Image(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                    painter = rememberAsyncImagePainter(
+                        model = session.imageUrl,
+                        error = painterResource(R.drawable.ic_platform_placeholder_24)
+                    ),
+                    contentDescription = null,
+                )
+            },
+            middle = {
+                CellMiddleInfo(
+                    title = if (session.title.isNotBlank()) session.title.hs else stringResource(R.string.WalletConnect_Unnamed).hs,
+                    subtitle = session.subtitle.hs
+                )
+            },
+            right = {
+                HSIconButton(
+                    variant = ButtonVariant.Secondary,
+                    size = ButtonSize.Small,
+                    icon = painterResource(R.drawable.trash_24)
+                ) {
+                    onDeleteClick(session)
+                }
+            }
+        )
+        session.requests.forEach { item ->
+            HsDivider()
+            CellPrimary(
+                middle = {
+                    CellMiddleInfo(
+                        subtitle = stringResource(R.string.DAppConnection_Requests).hs,
                     )
                 },
-            )
-            DraggableCardSimple(
-                isRevealed = revealedCardId == item.sessionId,
-                cardOffset = 72f,
-                onReveal = { onReveal(item.sessionId) },
-                onConceal = onConceal,
-                content = {
-                    WCSessionCell(
-                        shape = shape,
-                        showDivider = showDivider,
-                        session = item,
-                        version = section.version,
-                        navController = navController
+                right = {
+                    CellRightNavigation(
+                        subtitle = item.title.hs
                     )
+                },
+                onClick = {
+                    onRequestsClick.invoke(item)
                 }
             )
         }
     }
 }
 
-private fun getShape(itemsCount: Int, index: Int): Shape = when {
-    itemsCount == 1 -> RoundedCornerShape(12.dp)
-    itemsCount - 1 == index -> RoundedCornerShape(0.dp, 0.dp, 12.dp, 12.dp)
-    0 == index -> RoundedCornerShape(12.dp, 12.dp, 0.dp, 0.dp)
+fun getShape(itemsCount: Int, index: Int): Shape = when {
+    itemsCount == 1 -> RoundedCornerShape(16.dp)
+    itemsCount - 1 == index -> RoundedCornerShape(0.dp, 0.dp, 16.dp, 16.dp)
+    0 == index -> RoundedCornerShape(16.dp, 16.dp, 0.dp, 0.dp)
     else -> RoundedCornerShape(0.dp)
 }
 
-private fun showDivider(itemsCount: Int, index: Int): Boolean = when {
+fun showDivider(itemsCount: Int, index: Int): Boolean = when {
     itemsCount == 1 || index == 0 -> false
     else -> true
 }

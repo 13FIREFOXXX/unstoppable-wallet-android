@@ -1,108 +1,121 @@
 package io.horizontalsystems.bankwallet.modules.addtoken
 
-import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.ViewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
 import io.horizontalsystems.bankwallet.R
+import io.horizontalsystems.bankwallet.core.Caution
+import io.horizontalsystems.bankwallet.core.ViewModelUiState
 import io.horizontalsystems.bankwallet.core.providers.Translator
-import io.horizontalsystems.bankwallet.entities.CustomToken
-import io.horizontalsystems.bankwallet.entities.blockchainType
-import io.horizontalsystems.bankwallet.modules.swap.settings.Caution
-import io.horizontalsystems.core.SingleLiveEvent
-import io.horizontalsystems.marketkit.models.PlatformCoin
-import io.reactivex.disposables.CompositeDisposable
+import io.horizontalsystems.marketkit.models.Blockchain
+import io.horizontalsystems.marketkit.models.BlockchainType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class AddTokenViewModel(private val addTokenService: AddTokenService) : ViewModel() {
+class AddTokenViewModel(private val addTokenService: AddTokenService) :
+    ViewModelUiState<AddTokenUiState>() {
 
-    val loadingLiveData = MutableLiveData<Boolean>()
-    val cautionLiveData = MutableLiveData<Caution?>()
-    val viewItemLiveData = MutableLiveData<AddTokenModule.ViewItem?>()
-    val buttonEnabledLiveData = MutableLiveData<Boolean>()
-    val showSuccess = SingleLiveEvent<Unit>()
+    private var loading = false
+    private var finished = false
+    private var addButtonEnabled = false
+    private var tokenInfo: AddTokenService.TokenInfo? = null
+    private var caution: Caution? = null
+    private var enteredText = ""
 
-    private var disposables = CompositeDisposable()
+    override fun createState() = AddTokenUiState(
+        tokenInfo = tokenInfo,
+        addButtonEnabled = addButtonEnabled,
+        loading = loading,
+        finished = finished,
+        caution = caution
+    )
 
-    init {
-        observeState()
+    val blockchains by addTokenService::blockchains
+
+    var selectedBlockchain by mutableStateOf(blockchains.first { it.type == BlockchainType.Ethereum })
+        private set
+
+    private var fetchCustomCoinsJob: Job? = null
+
+    fun onBlockchainSelect(blockchain: Blockchain) {
+        selectedBlockchain = blockchain
+        if (enteredText.isNotBlank()) {
+            updateTokenInfo(blockchain, enteredText)
+        }
     }
 
-    private fun observeState() {
-        addTokenService.stateObservable
-            .subscribe {
-                sync(it)
-            }.let {
-                disposables.add(it)
+    fun onEnterText(text: String) {
+        enteredText = text
+        updateTokenInfo(selectedBlockchain, text)
+    }
+
+    private fun updateTokenInfo(blockchain: Blockchain, text: String) {
+        fetchCustomCoinsJob?.cancel()
+        tokenInfo = null
+        addButtonEnabled = false
+        caution = null
+        loading = true
+
+        emitState()
+
+        fetchCustomCoinsJob = viewModelScope.launch {
+            try {
+                tokenInfo = withContext(Dispatchers.IO) {
+                    addTokenService.tokenInfo(blockchain, text.trim())
+                }
+                tokenInfo?.let {
+                    if (it.inCoinList) {
+                        caution = Caution(
+                            Translator.getString(R.string.AddToken_CoinAlreadyInListWarning),
+                            Caution.Type.Warning
+                        )
+                    } else {
+                        addButtonEnabled = true
+                    }
+                }
+            } catch (e: Exception) {
+                caution = Caution(getErrorText(e), Caution.Type.Error)
             }
-    }
 
-    fun onTextChange(text: CharSequence?) {
-        addTokenService.set(text.toString().trim())
-    }
-
-
-    override fun onCleared() {
-        addTokenService.onCleared()
-        disposables.clear()
-        super.onCleared()
+            loading = false
+            emitState()
+        }
     }
 
     fun onAddClick() {
-        addTokenService.save()
-        showSuccess.call()
-    }
-
-    private fun sync(state: AddTokenModule.State) {
-        loadingLiveData.postValue(state == AddTokenModule.State.Loading)
-
-        viewItemLiveData.postValue(getViewItemByState(state))
-
-        buttonEnabledLiveData.postValue(state is AddTokenModule.State.Fetched)
-
-        val caution = when (state) {
-            is AddTokenModule.State.Failed -> {
-                Caution(getErrorText(state.error), Caution.Type.Error)
+        viewModelScope.launch {
+            tokenInfo?.let {
+                addTokenService.addToken(it)
+                finished = true
             }
-            is AddTokenModule.State.AlreadyExists -> {
-                Caution(Translator.getString(R.string.AddToken_CoinAlreadyInListWarning), Caution.Type.Warning)
-            }
-            else -> null
-        }
 
-        cautionLiveData.postValue(caution)
-    }
-
-    private fun getViewItemByState(state: AddTokenModule.State): AddTokenModule.ViewItem? {
-        return when (state) {
-            is AddTokenModule.State.AlreadyExists -> getPlatformCoinsViewItem(state.platformCoins)
-            is AddTokenModule.State.Fetched -> getCustomTokensViewItem(state.customTokens)
-            else -> null
+            emitState()
         }
     }
 
-    private fun getPlatformCoinsViewItem(platformCoins: List<PlatformCoin>): AddTokenModule.ViewItem {
-        return AddTokenModule.ViewItem(
-            coinType = platformCoins.mapNotNull { it.coinType.blockchainType }.joinToString(separator = " / "),
-            coinName = platformCoins.firstOrNull()?.name,
-            symbol = platformCoins.firstOrNull()?.code,
-            decimals = platformCoins.firstOrNull()?.decimals
-        )
-    }
-
-    private fun getCustomTokensViewItem(customTokens: List<CustomToken>): AddTokenModule.ViewItem {
-        return AddTokenModule.ViewItem(
-            coinType = customTokens.mapNotNull { it.coinType.blockchainType }.joinToString(separator = " / "),
-            coinName = customTokens.firstOrNull()?.coinName,
-            symbol = customTokens.firstOrNull()?.coinCode,
-            decimals = customTokens.firstOrNull()?.decimal
-        )
-    }
-
-    private fun getErrorText(error: Throwable): String {
-        val errorKey = when (error) {
-            is AddTokenService.TokenError.NotFound -> R.string.AddEvmToken_TokenNotFound
-            is AddTokenService.TokenError.InvalidReference -> R.string.AddToken_InvalidAddressError
-            else -> R.string.Error
+    private fun getErrorText(error: Throwable): String = when (error) {
+        is AddTokenService.TokenError.NotFound -> {
+            Translator.getString(
+                R.string.AddEvmToken_ContractAddressNotFoundInBlockchain,
+                selectedBlockchain.name
+            )
         }
 
-        return Translator.getString(errorKey)
+        is AddTokenService.TokenError.InvalidReference -> {
+            Translator.getString(R.string.AddToken_InvalidContractAddress)
+        }
+
+        else -> Translator.getString(R.string.Error)
     }
 }
+
+data class AddTokenUiState(
+    val tokenInfo: AddTokenService.TokenInfo?,
+    val addButtonEnabled: Boolean,
+    val loading: Boolean,
+    val finished: Boolean,
+    val caution: Caution?,
+)

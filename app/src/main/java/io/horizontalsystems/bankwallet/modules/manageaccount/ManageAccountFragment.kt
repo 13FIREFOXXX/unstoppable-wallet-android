@@ -1,25 +1,24 @@
 package io.horizontalsystems.bankwallet.modules.manageaccount
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.os.Parcelable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -27,184 +26,313 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.*
-import io.horizontalsystems.bankwallet.modules.backupkey.BackupKeyModule
-import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule.ACCOUNT_ID_KEY
-import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountViewModel.KeyActionState
-import io.horizontalsystems.bankwallet.modules.networksettings.NetworkSettingsModule
-import io.horizontalsystems.bankwallet.modules.showkey.ShowKeyModule
-import io.horizontalsystems.bankwallet.modules.unlinkaccount.UnlinkAccountDialog
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.authorizedAction
+import io.horizontalsystems.bankwallet.core.managers.FaqManager
+import io.horizontalsystems.bankwallet.core.slideFromBottom
+import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.stats.StatEntity
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.entities.Account
+import io.horizontalsystems.bankwallet.modules.balance.HeaderNote
+import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule.BackupItem
+import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule.KeyAction
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.components.ButtonSecondaryDefault
+import io.horizontalsystems.bankwallet.ui.compose.components.CellUniversalLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.FormsInput
+import io.horizontalsystems.bankwallet.ui.compose.components.HSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.HeaderText
+import io.horizontalsystems.bankwallet.ui.compose.components.HsImage
+import io.horizontalsystems.bankwallet.ui.compose.components.InfoText
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_jacob
+import io.horizontalsystems.bankwallet.ui.compose.components.body_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.body_lucian
+import io.horizontalsystems.bankwallet.uiv3.components.AlertCard
+import io.horizontalsystems.bankwallet.uiv3.components.AlertFormat
+import io.horizontalsystems.bankwallet.uiv3.components.AlertType
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 import io.horizontalsystems.core.helpers.HudHelper
+import kotlinx.parcelize.Parcelize
 
-class ManageAccountFragment : BaseFragment() {
+class ManageAccountFragment : BaseComposeFragment() {
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            ManageAccountScreen(navController, input.accountId)
+        }
+    }
+
+    @Parcelize
+    data class Input(val accountId: String) : Parcelable
+}
+
+@Composable
+fun ManageAccountScreen(navController: NavController, accountId: String) {
+    val viewModel =
+        viewModel<ManageAccountViewModel>(factory = ManageAccountModule.Factory(accountId))
+
+    if (viewModel.viewState.closeScreen) {
+        navController.popBackStack()
+        viewModel.onClose()
+    }
+    HSScaffold(
+        title = viewModel.viewState.title,
+        onBack = { navController.popBackStack() },
+        menuItems = listOf(
+            MenuItem(
+                title = TranslatableString.ResString(R.string.ManageAccount_Save),
+                onClick = { viewModel.onSave() },
+                enabled = viewModel.viewState.canSave,
+                tint = ComposeAppTheme.colors.jacob
             )
-            setContent {
-                ManageAccountScreen(findNavController(), arguments?.getString(ACCOUNT_ID_KEY)!!)
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                HeaderText(stringResource(id = R.string.ManageAccount_Name))
+
+                FormsInput(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    initial = viewModel.viewState.title,
+                    hint = "",
+                    onValueChange = {
+                        viewModel.onChange(it)
+
+                        stat(
+                            page = StatPage.ManageWallet,
+                            event = StatEvent.Edit(StatEntity.WalletName)
+                        )
+                    }
+                )
+
+                when (viewModel.viewState.headerNote) {
+                    HeaderNote.NonStandardAccount -> {
+                        AlertCard(
+                            modifier = Modifier
+                                .background(ComposeAppTheme.colors.tyler)
+                                .padding(start = 16.dp, end = 16.dp, top = 32.dp)
+                                .fillMaxWidth(),
+                            format = AlertFormat.Structured,
+                            type = AlertType.Critical,
+                            text = stringResource(R.string.AccountRecovery_MigrationRequired),
+                            onClick = {
+                                FaqManager.showFaqPage(
+                                    navController,
+                                    FaqManager.faqPathMigrationRequired
+                                )
+                            }
+                        )
+                    }
+
+                    HeaderNote.NonRecommendedAccount -> {
+                        AlertCard(
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp),
+                            format = AlertFormat.Structured,
+                            type = AlertType.Caution,
+                            text = stringResource(R.string.AccountRecovery_MigrationRecommended),
+                            onClick = {
+                                FaqManager.showFaqPage(
+                                    navController,
+                                    FaqManager.faqPathMigrationRecommended
+                                )
+                            },
+                        )
+                    }
+
+                    HeaderNote.None -> Unit
+                }
+
+                KeyActions(viewModel, navController)
+
+                if (viewModel.viewState.backupActions.isNotEmpty()) {
+                    BackupActions(
+                        viewModel.viewState.backupActions,
+                        viewModel.account,
+                        navController
+                    )
+                }
+
+                VSpacer(32.dp)
+                CellUniversalLawrenceSection(
+                    listOf {
+                        RedActionItem(
+                            title = stringResource(id = R.string.ManageAccount_Unlink),
+                            icon = painterResource(id = R.drawable.ic_delete_20)
+                        ) {
+                            navController.slideFromBottom(
+                                R.id.unlinkConfirmationDialog,
+                                viewModel.account
+                            )
+
+                            stat(
+                                page = StatPage.ManageWallet,
+                                event = StatEvent.Open(StatPage.UnlinkWallet)
+                            )
+                        }
+                    })
+                VSpacer(32.dp)
             }
         }
     }
 }
 
 @Composable
-fun ManageAccountScreen(navController: NavController, accountId: String) {
-    val viewModel = viewModel<ManageAccountViewModel>(factory = ManageAccountModule.Factory(accountId))
+private fun BackupActions(
+    backupActions: List<BackupItem>,
+    account: Account,
+    navController: NavController
+) {
+    val actionItems = mutableListOf<@Composable () -> Unit>()
+    val infoItems = mutableListOf<@Composable () -> Unit>()
 
-    val saveEnabled by viewModel.saveEnabledLiveData.observeAsState(false)
-    val keyActionState by viewModel.keyActionStateLiveData.observeAsState()
-    val additionalViewItems by viewModel.additionalViewItemsLiveData.observeAsState(listOf())
-    val finish by viewModel.finishLiveEvent.observeAsState()
-
-    if (finish != null) {
-        navController.popBackStack()
-    }
-
-    ComposeAppTheme {
-        Column(modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-            AppBar(
-                title = TranslatableString.PlainString(viewModel.account.name),
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_back),
-                            contentDescription = null,
-                            tint = ComposeAppTheme.colors.jacob
-                        )
-                    }
-                },
-                menuItems = listOf(
-                    MenuItem(
-                        title = TranslatableString.ResString(R.string.ManageAccount_Save),
-                        onClick = {
-                            viewModel.onSave()
-                        },
-                        enabled = saveEnabled
-                    )
-                )
-            )
-
-            Column {
-                Header {
-                    Text(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        text = stringResource(id = R.string.ManageAccount_Name),
-                        color = ComposeAppTheme.colors.grey,
-                        style = ComposeAppTheme.typography.subhead1
-                    )
-                }
-
-                FormsInput(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    initial = viewModel.account.name,
-                    hint = "",
-                    onValueChange = {
-                        viewModel.onChange(it)
-                    }
-                )
-
-                val actionItems = mutableListOf<@Composable () -> Unit>()
-
-                when (keyActionState) {
-                    KeyActionState.ShowRecoveryPhrase -> {
-                        actionItems.add {
-                            AccountActionItem(
-                                title = stringResource(id = R.string.ManageAccount_RecoveryPhraseShow),
-                                icon = painterResource(id = R.drawable.ic_key_20)
-                            ) {
-                                navController.slideFromRight(
-                                    R.id.manageAccountFragment_to_showKeyFragment,
-                                    ShowKeyModule.prepareParams(viewModel.account)
-                                )
-                            }
-                        }
-                    }
-                    KeyActionState.BackupRecoveryPhrase -> {
-                        actionItems.add {
-                            AccountActionItem(
-                                title = stringResource(id = R.string.ManageAccount_RecoveryPhraseBackup),
-                                icon = painterResource(id = R.drawable.ic_key_20),
-                                attention = true
-                            ) {
-                                navController.slideFromRight(
-                                    R.id.manageAccountFragment_to_backupKeyFragment,
-                                    BackupKeyModule.prepareParams(viewModel.account)
-                                )
-
-                            }
-                        }
-                    }
-                    KeyActionState.None -> Unit
-                }
+    backupActions.forEach { action ->
+        when (action) {
+            is BackupItem.ManualBackup -> {
                 actionItems.add {
-                    AccountActionItem(
-                        title = stringResource(id = R.string.ManageAccount_NetworkSettings),
-                        icon = painterResource(id = R.drawable.ic_blocks_20)
+                    YellowActionItem(
+                        title = stringResource(id = R.string.ManageAccount_RecoveryPhraseBackup),
+                        icon = painterResource(id = R.drawable.ic_edit_24),
+                        attention = action.showAttention,
+                        completed = action.completed
                     ) {
-                        navController.slideFromRight(
-                            R.id.manageAccountFragment_to_networkSettingsFragment,
-                            NetworkSettingsModule.prepareParams(viewModel.account)
-                        )
-                    }
-                }
-
-                additionalViewItems.forEach { additionViewItem ->
-                    val platformCoin = additionViewItem.platformCoin
-                    actionItems.add {
-                        AccountActionItem(
-                            title = additionViewItem.title,
-                            coinIconUrl = platformCoin.coin.iconUrl,
-                            coinIconPlaceholder = platformCoin.coinType.iconPlaceholder,
-                            badge = additionViewItem.value
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
-                CellSingleLineLawrenceSection(actionItems)
-
-                Spacer(modifier = Modifier.height(32.dp))
-                CellSingleLineLawrenceSection(listOf {
-                    CellSingleLineLawrence {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable {
-                                    navController.slideFromBottom(
-                                        R.id.unlinkConfirmationDialog,
-                                        UnlinkAccountDialog.prepareParams(viewModel.account)
-                                    )
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                painter = painterResource(id = R.drawable.ic_delete_20),
-                                contentDescription = null,
-                                tint = ComposeAppTheme.colors.lucian
+                        navController.authorizedAction {
+                            navController.slideFromBottom(
+                                R.id.backupKeyFragment,
+                                account
                             )
 
-                            Text(
-                                text = stringResource(id = R.string.ManageAccount_Unlink),
-                                color = ComposeAppTheme.colors.lucian,
-                                style = ComposeAppTheme.typography.body
+                            stat(
+                                page = StatPage.ManageWallet,
+                                event = StatEvent.Open(StatPage.ManualBackup)
                             )
                         }
                     }
-                })
+                }
+            }
+
+            is BackupItem.LocalBackup -> {
+                actionItems.add {
+                    YellowActionItem(
+                        title = stringResource(id = R.string.ManageAccount_LocalBackup),
+                        icon = painterResource(id = R.drawable.ic_file_24),
+                        attention = action.showAttention
+                    ) {
+                        navController.authorizedAction {
+                            navController.slideFromBottom(R.id.backupLocalFragment, account)
+
+                            stat(
+                                page = StatPage.ManageWallet,
+                                event = StatEvent.Open(StatPage.FileBackup)
+                            )
+                        }
+                    }
+                }
+            }
+
+            is BackupItem.InfoText -> {
+                infoItems.add {
+                    InfoText(text = stringResource(action.textRes))
+                }
             }
         }
+    }
+    if (actionItems.isNotEmpty()) {
+        VSpacer(32.dp)
+        CellUniversalLawrenceSection(actionItems)
+    }
+    infoItems.forEach {
+        it.invoke()
+    }
+
+}
+
+@Composable
+private fun KeyActions(
+    viewModel: ManageAccountViewModel,
+    navController: NavController
+) {
+    val actionItems = mutableListOf<@Composable () -> Unit>()
+
+    viewModel.viewState.keyActions.forEach { keyAction ->
+        when (keyAction) {
+            KeyAction.RecoveryPhrase -> {
+                actionItems.add {
+                    AccountActionItem(
+                        title = stringResource(id = R.string.RecoveryPhrase_Title),
+                        icon = painterResource(id = R.drawable.icon_paper_contract_20)
+                    ) {
+                        navController.authorizedAction {
+                            navController.slideFromRight(
+                                R.id.recoveryPhraseFragment,
+                                viewModel.account
+                            )
+
+                            stat(
+                                page = StatPage.ManageWallet,
+                                event = StatEvent.Open(StatPage.RecoveryPhrase)
+                            )
+                        }
+                    }
+                }
+            }
+
+            KeyAction.PrivateKeys -> {
+                actionItems.add {
+                    AccountActionItem(
+                        title = stringResource(id = R.string.PrivateKeys_Title),
+                        icon = painterResource(id = R.drawable.ic_key_20)
+                    ) {
+                        navController.slideFromRight(
+                            R.id.privateKeysFragment,
+                            viewModel.account
+                        )
+
+                        stat(
+                            page = StatPage.ManageWallet,
+                            event = StatEvent.Open(StatPage.PrivateKeys)
+                        )
+                    }
+                }
+            }
+
+            KeyAction.PublicKeys -> {
+                actionItems.add {
+                    AccountActionItem(
+                        title = stringResource(id = R.string.PublicKeys_Title),
+                        icon = painterResource(id = R.drawable.icon_binocule_20)
+                    ) {
+                        navController.slideFromRight(
+                            R.id.publicKeysFragment,
+                            viewModel.account
+                        )
+
+                        stat(
+                            page = StatPage.ManageWallet,
+                            event = StatEvent.Open(StatPage.PublicKeys)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (actionItems.isNotEmpty()) {
+        VSpacer(32.dp)
+        CellUniversalLawrenceSection(actionItems)
     }
 }
 
@@ -218,19 +346,15 @@ private fun AccountActionItem(
     badge: String? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val modifier = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
-    }
 
-    Row(
-        modifier = modifier.fillMaxSize(),
-        verticalAlignment = Alignment.CenterVertically
+    RowUniversal(
+        onClick = onClick
     ) {
         icon?.let {
             Icon(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .size(24.dp),
                 painter = icon,
                 contentDescription = null,
                 tint = ComposeAppTheme.colors.grey
@@ -238,18 +362,18 @@ private fun AccountActionItem(
         }
 
         if (coinIconUrl != null) {
-            CoinImage(
-                modifier = Modifier.padding(horizontal = 16.dp).size(20.dp),
-                iconUrl = coinIconUrl,
+            HsImage(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .size(20.dp),
+                url = coinIconUrl,
                 placeholder = coinIconPlaceholder
             )
         }
 
-        Text(
+        body_leah(
             modifier = Modifier.weight(1f),
             text = title,
-            style = ComposeAppTheme.typography.body,
-            color = ComposeAppTheme.colors.leah
         )
 
         if (attention) {
@@ -282,7 +406,80 @@ private fun AccountActionItem(
                 contentDescription = null,
                 tint = ComposeAppTheme.colors.grey
             )
-            Spacer(modifier = Modifier.width(16.dp))
+            HSpacer(16.dp)
         }
+    }
+}
+
+@Composable
+private fun YellowActionItem(
+    title: String,
+    icon: Painter? = null,
+    attention: Boolean = false,
+    completed: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+
+    RowUniversal(
+        onClick = onClick
+    ) {
+        icon?.let {
+            Icon(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .size(24.dp),
+                painter = icon,
+                contentDescription = null,
+                tint = ComposeAppTheme.colors.jacob
+            )
+        }
+
+        body_jacob(
+            modifier = Modifier.weight(1f),
+            text = title,
+        )
+
+        if (attention) {
+            Icon(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                painter = painterResource(id = R.drawable.ic_attention_20),
+                contentDescription = null,
+                tint = ComposeAppTheme.colors.lucian
+            )
+            HSpacer(6.dp)
+        } else if (completed) {
+            Icon(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                painter = painterResource(id = R.drawable.ic_checkmark_20),
+                contentDescription = null,
+                tint = ComposeAppTheme.colors.remus
+            )
+            HSpacer(6.dp)
+        }
+    }
+}
+
+@Composable
+private fun RedActionItem(
+    title: String,
+    icon: Painter,
+    onClick: () -> Unit
+) {
+
+    RowUniversal(
+        onClick = onClick
+    ) {
+        Icon(
+            modifier = Modifier
+                .padding(horizontal = 16.dp)
+                .size(24.dp),
+            painter = icon,
+            contentDescription = null,
+            tint = ComposeAppTheme.colors.lucian
+        )
+
+        body_lucian(
+            text = title,
+        )
     }
 }

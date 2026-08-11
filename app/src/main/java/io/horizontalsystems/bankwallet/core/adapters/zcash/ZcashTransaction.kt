@@ -1,52 +1,61 @@
 package io.horizontalsystems.bankwallet.core.adapters.zcash
 
-import cash.z.ecc.android.sdk.db.entity.ConfirmedTransaction
-import cash.z.ecc.android.sdk.db.entity.PendingTransaction
-import cash.z.ecc.android.sdk.db.entity.isFailure
+import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.FirstClassByteArray
+import cash.z.ecc.android.sdk.model.TransactionOverview
+import cash.z.ecc.android.sdk.model.TransactionRecipient
+import cash.z.ecc.android.sdk.model.TransactionState
+import cash.z.ecc.android.sdk.model.Zatoshi
+import java.util.Date
 
 class ZcashTransaction : Comparable<ZcashTransaction> {
-    val id: Long
+    val rawId: FirstClassByteArray
     val transactionHash: ByteArray
     val transactionIndex: Int
-    val toAddress: String?
+    val recipients: List<TransactionRecipient>?
     val expiryHeight: Int?
-    val minedHeight: Int
+    val minedHeight: Long?
     val timestamp: Long
-    val value: Long
+    val value: Zatoshi
+    val feePaid: Zatoshi?
     val memo: String?
     val failed: Boolean
     val isIncoming: Boolean
+    val shieldDirection: ShieldDirection?
 
-    constructor(confirmedTransaction: ConfirmedTransaction, receiveAddress: String) {
+    constructor(accountId: AccountUuid, confirmedTransaction: TransactionOverview, recipients: List<TransactionRecipient>?, memo: String?) {
         confirmedTransaction.let {
-            id = it.id
-            transactionHash = it.rawTransactionId
-            transactionIndex = it.transactionIndex
-            toAddress = it.toAddress
-            expiryHeight = it.expiryHeight
-            minedHeight = it.minedHeight
-            timestamp = it.blockTimeInSeconds
-            value = it.value
-            memo = it.memo.toUtf8Memo()
-            failed = false
-        }
-        isIncoming = toAddress.isNullOrBlank() || toAddress == receiveAddress
-    }
+            val hasSpentAndReceived = it.totalSpent.value > 0 && it.totalReceived.value > 0
 
-    constructor(pendingTransaction: PendingTransaction, receiveAddress: String) {
-        pendingTransaction.let {
-            id = it.id
-            transactionHash = it.rawTransactionId ?: byteArrayOf()
-            transactionIndex = -1
-            toAddress = it.toAddress
-            expiryHeight = it.expiryHeight
-            minedHeight = it.minedHeight
-            timestamp = it.createTime / 1000
-            value = it.value
-            memo = it.memo.toUtf8Memo()
-            failed = it.isFailure()
+            val internalTransaction = hasSpentAndReceived &&
+                    !recipients.isNullOrEmpty() &&
+                    it.isSentTransaction &&
+                    recipients.all { recipient -> recipient.accountUuid == accountId }
+
+            if (it.isShielding || internalTransaction) {
+                shieldDirection = if (it.isShielding) ShieldDirection.Shield else ShieldDirection.Unshield
+                feePaid = it.totalSpent - it.totalReceived
+                value = it.totalReceived
+            } else {
+                shieldDirection = null
+                feePaid = it.feePaid
+                value = it.netValue
+            }
+
+            rawId = it.txId.value
+            transactionHash = it.txId.value.byteArray
+            transactionIndex = it.index?.toInt() ?: -1
+            this.recipients = recipients
+            expiryHeight = it.expiryHeight?.value?.toInt()
+            minedHeight = it.minedHeight?.value
+            timestamp = it.blockTimeEpochSeconds ?: when (it.transactionState) {
+                TransactionState.Pending -> Date().time / 1000
+                else -> 0
+            }
+            this.memo = memo
+            failed = false
+            isIncoming = !it.isSentTransaction
         }
-        isIncoming = toAddress.isNullOrBlank() || toAddress == receiveAddress
     }
 
     override fun equals(other: Any?): Boolean {
@@ -58,7 +67,7 @@ class ZcashTransaction : Comparable<ZcashTransaction> {
         return transactionHash.hashCode()
     }
 
-    override fun compareTo(other: ZcashTransaction): Int = when  {
+    override fun compareTo(other: ZcashTransaction): Int = when {
         transactionHash.contentEquals(other.transactionHash) -> 0
         timestamp == other.timestamp -> transactionIndex.compareTo(other.transactionIndex)
         else -> timestamp.compareTo(other.timestamp)
@@ -75,6 +84,10 @@ class ZcashTransaction : Comparable<ZcashTransaction> {
             } catch (t: Throwable) {
                 "Unable to parse memo."
             }
+    }
+
+    enum class ShieldDirection {
+        Shield, Unshield
     }
 
 }

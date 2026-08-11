@@ -1,47 +1,44 @@
 package io.horizontalsystems.bankwallet.core.adapters
 
 import io.horizontalsystems.bankwallet.core.App
-import io.horizontalsystems.bankwallet.core.AppLogger
-import io.horizontalsystems.bankwallet.core.ISendDashAdapter
+import io.horizontalsystems.bankwallet.core.BackgroundManager
+import io.horizontalsystems.bankwallet.core.ISendBitcoinAdapter
 import io.horizontalsystems.bankwallet.core.UnsupportedAccountException
+import io.horizontalsystems.bankwallet.core.UsedAddress
 import io.horizontalsystems.bankwallet.entities.AccountType
-import io.horizontalsystems.bankwallet.entities.SyncMode
 import io.horizontalsystems.bankwallet.entities.Wallet
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
 import io.horizontalsystems.bitcoincore.BitcoinCore
 import io.horizontalsystems.bitcoincore.models.BalanceInfo
 import io.horizontalsystems.bitcoincore.models.BlockInfo
-import io.horizontalsystems.core.BackgroundManager
 import io.horizontalsystems.dashkit.DashKit
 import io.horizontalsystems.dashkit.DashKit.NetworkType
 import io.horizontalsystems.dashkit.models.DashTransactionInfo
-import io.reactivex.Single
-import java.math.BigDecimal
+import io.horizontalsystems.marketkit.models.BlockchainType
 
 class DashAdapter(
         override val kit: DashKit,
-        syncMode: SyncMode?,
+        syncMode: BitcoinCore.SyncMode,
         backgroundManager: BackgroundManager,
         wallet: Wallet,
-        testMode: Boolean
-) : BitcoinBaseAdapter(kit, syncMode, backgroundManager, wallet, testMode), DashKit.Listener, ISendDashAdapter {
+) : BitcoinBaseAdapter(kit, syncMode, backgroundManager, wallet), DashKit.Listener, ISendBitcoinAdapter {
 
-    constructor(wallet: Wallet, syncMode: SyncMode?, testMode: Boolean, backgroundManager: BackgroundManager) :
-            this(createKit(wallet, syncMode, testMode), syncMode, backgroundManager, wallet, testMode)
+    constructor(wallet: Wallet, syncMode: BitcoinCore.SyncMode, backgroundManager: BackgroundManager) :
+            this(createKit(wallet, syncMode), syncMode, backgroundManager, wallet)
 
     init {
         kit.listener = this
     }
 
     //
-    // BitcoinBaseAdapter
-    //
-
-    override val satoshisInBitcoin: BigDecimal = BigDecimal.valueOf(Math.pow(10.0, decimal.toDouble()))
-
-    //
     // DashKit Listener
     //
+
+    override val explorerTitle: String
+        get() = "blockchair.com"
+
+    override fun getTransactionUrl(transactionHash: String): String =
+        "https://blockchair.com/dash/transaction/$transactionHash"
 
     override fun onBalanceUpdate(balance: BalanceInfo) {
         balanceUpdatedSubject.onNext(Unit)
@@ -73,49 +70,80 @@ class DashAdapter(
         // ignored for now
     }
 
-    // ISendDashAdapter
+    override val blockchainType = BlockchainType.Dash
 
-    override fun availableBalance(address: String?): BigDecimal {
-        return availableBalance(feeRate, address, mapOf())
-    }
-
-    override fun fee(amount: BigDecimal, address: String?): BigDecimal {
-        return fee(amount, feeRate, address, mapOf())
-    }
-
-    override fun validate(address: String) {
-        validate(address, mapOf())
-    }
-
-    override fun send(amount: BigDecimal, address: String, logger: AppLogger): Single<Unit> {
-        return send(amount, address, feeRate, mapOf(), null, logger)
-    }
+    override fun usedAddresses(change: Boolean): List<UsedAddress> =
+        kit.usedAddresses(change).map { UsedAddress(it.index, it.address, "https://blockchair.com/dash/address/${it.address}") }
 
     companion object {
+        private const val confirmationsThreshold = 1
 
-        private const val feeRate = 1L
+        fun firstAddress(accountType: AccountType): String {
+            when (accountType) {
+                is AccountType.Mnemonic -> {
+                    val address = DashKit.firstAddress(
+                        accountType.seed,
+                        NetworkType.MainNet
+                    )
 
-        private fun getNetworkType(testMode: Boolean) =
-                if (testMode) NetworkType.TestNet else NetworkType.MainNet
+                    return address.stringValue
+                }
+                is AccountType.HdExtendedKey -> {
+                    val address = DashKit.firstAddress(
+                        accountType.hdExtendedKey,
+                        NetworkType.MainNet
+                    )
 
-        private fun createKit(wallet: Wallet, syncMode: SyncMode?, testMode: Boolean): DashKit {
+                    return address.stringValue
+                }
+                is AccountType.BitcoinAddress -> {
+                    return accountType.address
+                }
+                else -> throw UnsupportedAccountException()
+            }
+        }
+
+        private fun createKit(wallet: Wallet, syncMode: BitcoinCore.SyncMode): DashKit {
             val account = wallet.account
-            val accountType = account.type
-            if (accountType is AccountType.Mnemonic) {
-                return DashKit(context = App.instance,
+
+            when (val accountType = account.type) {
+                is AccountType.HdExtendedKey -> {
+                    return DashKit(
+                        context = App.instance,
+                        extendedKey = accountType.hdExtendedKey,
+                        walletId = account.id,
+                        syncMode = syncMode,
+                        networkType = NetworkType.MainNet,
+                        confirmationsThreshold = confirmationsThreshold
+                    )
+                }
+                is AccountType.Mnemonic -> {
+                    return DashKit(
+                        context = App.instance,
                         words = accountType.words,
                         passphrase = accountType.passphrase,
                         walletId = account.id,
-                        syncMode = getSyncMode(syncMode),
-                        networkType = getNetworkType(testMode),
-                        confirmationsThreshold = confirmationsThreshold)
+                        syncMode = syncMode,
+                        networkType = NetworkType.MainNet,
+                        confirmationsThreshold = confirmationsThreshold
+                    )
+                }
+                is AccountType.BitcoinAddress -> {
+                    return DashKit(
+                        context = App.instance,
+                        watchAddress = accountType.address,
+                        walletId = account.id,
+                        syncMode = syncMode,
+                        networkType = NetworkType.MainNet,
+                        confirmationsThreshold = confirmationsThreshold
+                    )
+                }
+                else -> throw UnsupportedAccountException()
             }
-
-            throw UnsupportedAccountException()
         }
 
-        fun clear(walletId: String, testMode: Boolean) {
-            DashKit.clear(App.instance, getNetworkType(testMode), walletId)
+        fun clear(walletId: String) {
+            DashKit.clear(App.instance, NetworkType.MainNet, walletId)
         }
     }
 }

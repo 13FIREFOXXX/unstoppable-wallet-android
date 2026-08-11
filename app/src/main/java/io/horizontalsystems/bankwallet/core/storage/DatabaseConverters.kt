@@ -3,13 +3,12 @@ package io.horizontalsystems.bankwallet.core.storage
 import androidx.room.TypeConverter
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.trustwallet.walletconnect.models.WCPeerMeta
-import com.trustwallet.walletconnect.models.session.WCSession
 import io.horizontalsystems.bankwallet.core.App
-import io.horizontalsystems.bankwallet.modules.nft.NftAssetAttribute
-import io.horizontalsystems.marketkit.models.CoinType
+import io.horizontalsystems.bankwallet.core.BalanceData
+import io.horizontalsystems.bankwallet.entities.nft.NftUid
+import io.horizontalsystems.marketkit.models.BlockchainType
 import java.math.BigDecimal
-import java.util.*
+import java.util.Date
 
 class DatabaseConverters {
 
@@ -68,36 +67,6 @@ class DatabaseConverters {
     }
 
     @TypeConverter
-    fun fromCoinType(coinType: CoinType?): String {
-        return coinType?.id ?: ""
-    }
-
-    @TypeConverter
-    fun toCoinType(value: String): CoinType {
-        return CoinType.fromId(value)
-    }
-
-    @TypeConverter
-    fun fromWCPeerMeta(peerMeta: WCPeerMeta): String {
-        return gson.toJson(peerMeta)
-    }
-
-    @TypeConverter
-    fun toWCPeerMeta(json: String): WCPeerMeta {
-        return gson.fromJson(json, WCPeerMeta::class.java)
-    }
-
-    @TypeConverter
-    fun fromWCSession(session: WCSession): String {
-        return gson.toJson(session)
-    }
-
-    @TypeConverter
-    fun toWCSession(json: String): WCSession {
-        return gson.fromJson(json, WCSession::class.java)
-    }
-
-    @TypeConverter
     fun fromDate(date: Date): Long {
         return date.time
     }
@@ -108,13 +77,44 @@ class DatabaseConverters {
     }
 
     @TypeConverter
-    fun fromAttributes(attributes: List<NftAssetAttribute>): String {
-        return gson.toJson(attributes)
+    fun fromBlockchainType(blockchainType: BlockchainType): String {
+        return blockchainType.uid
     }
 
     @TypeConverter
-    fun toAttributes(json: String): List<NftAssetAttribute> {
-        return gson.fromJson(json, object : TypeToken<List<NftAssetAttribute>>() {}.type)
+    fun toBlockchainType(string: String): BlockchainType {
+        return BlockchainType.fromUid(string)
     }
 
+    @TypeConverter
+    fun fromNftUid(nftUid: NftUid): String {
+        return nftUid.uid
+    }
+
+    @TypeConverter
+    fun toNftUid(string: String): NftUid {
+        return NftUid.fromUid(string)
+    }
+
+    @TypeConverter
+    fun fromMap(v: Map<String, String?>): String {
+        return gson.toJson(v)
+    }
+
+    @TypeConverter
+    fun toMap(v: String): Map<String, String?> {
+        return gson.fromJson(v, object : TypeToken<Map<String, String?>>() {}.type)
+    }
+
+    @TypeConverter
+    fun fromBalanceData(v: BalanceData?): String? {
+        return v?.serialize(gson)
+    }
+
+    @TypeConverter
+    fun toBalanceData(v: String?): BalanceData? {
+        v ?: return null
+
+        return BalanceData.deserialize(v, gson)
+    }
 }

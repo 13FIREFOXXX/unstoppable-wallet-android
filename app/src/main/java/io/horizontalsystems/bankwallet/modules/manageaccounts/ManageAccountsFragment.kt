@@ -1,231 +1,223 @@
 package io.horizontalsystems.bankwallet.modules.manageaccounts
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.navigateWithTermsAccepted
 import io.horizontalsystems.bankwallet.core.slideFromRight
-import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountModule
+import io.horizontalsystems.bankwallet.core.stats.StatEntity
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountFragment
+import io.horizontalsystems.bankwallet.modules.manageaccount.dialogs.BackupRequiredAlert
 import io.horizontalsystems.bankwallet.modules.manageaccounts.ManageAccountsModule.AccountViewItem
 import io.horizontalsystems.bankwallet.modules.manageaccounts.ManageAccountsModule.ActionViewItem
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.AppBar
-import io.horizontalsystems.bankwallet.ui.compose.components.CellMultilineLawrenceSection
-import io.horizontalsystems.bankwallet.ui.compose.components.CellSingleLineLawrenceSection
-import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.components.ButtonSecondaryCircle
+import io.horizontalsystems.bankwallet.ui.compose.components.CellUniversalLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.HsRadioButton
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_jacob
+import io.horizontalsystems.bankwallet.ui.compose.components.headline2_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_grey
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_lucian
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 
-class ManageAccountsFragment : BaseFragment() {
+class ManageAccountsFragment : BaseComposeFragment() {
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-            setContent {
-                ManageAccountsScreen(findNavController(), arguments?.getParcelable(ManageAccountsModule.MODE)!!)
-            }
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<ManageAccountsModule.Mode>(navController) { input ->
+            ManageAccountsScreen(navController, input)
         }
     }
 }
 
 @Composable
 fun ManageAccountsScreen(navController: NavController, mode: ManageAccountsModule.Mode) {
+    BackupRequiredAlert(navController)
+
     val viewModel = viewModel<ManageAccountsViewModel>(factory = ManageAccountsModule.Factory(mode))
 
-    val viewItems by viewModel.viewItemsLiveData.observeAsState()
-    val finish by viewModel.finishLiveEvent.observeAsState()
-    val isCloseButtonVisible = viewModel.isCloseButtonVisible
+    val viewItems = viewModel.viewItems
+    val finish = viewModel.finish
 
-    if (finish != null) {
+    if (finish) {
         navController.popBackStack()
     }
 
-    ComposeAppTheme {
-        Column(modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-            var menuItems: List<MenuItem> = listOf()
-            var navigationIcon: @Composable (() -> Unit)? = null
+    HSScaffold(
+        title = stringResource(R.string.ManageAccounts_Title),
+        onBack = navController::popBackStack,
+    ) {
+        LazyColumn(
+            modifier = Modifier.navigationBarsPadding()
+        ) {
+            item {
+                VSpacer(12.dp)
 
-            if (isCloseButtonVisible) {
-                menuItems = listOf(MenuItem(
-                    title = TranslatableString.ResString(R.string.Button_Close),
-                    icon = R.drawable.ic_close,
-                    onClick = { navController.popBackStack() }
-                ))
-            } else {
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_back),
-                            contentDescription = "back",
-                            tint = ComposeAppTheme.colors.jacob
+                viewItems?.let { (regularAccounts, watchAccounts) ->
+                    if (regularAccounts.isNotEmpty()) {
+                        AccountsSection(regularAccounts, viewModel, navController)
+                        VSpacer(32.dp)
+                    }
+
+                    if (watchAccounts.isNotEmpty()) {
+                        AccountsSection(watchAccounts, viewModel, navController)
+                        VSpacer(32.dp)
+                    }
+                }
+
+                val args = when (mode) {
+                    ManageAccountsModule.Mode.Manage -> ManageAccountsModule.Input(
+                        R.id.manageAccountsFragment,
+                        false
+                    )
+
+                    ManageAccountsModule.Mode.Switcher -> ManageAccountsModule.Input(
+                        R.id.manageAccountsFragment,
+                        true
+                    )
+                }
+
+                val actions = listOf(
+                    ActionViewItem(
+                        R.drawable.ic_plus,
+                        R.string.ManageAccounts_CreateNewWallet
+                    ) {
+                        navController.navigateWithTermsAccepted {
+                            navController.slideFromRight(R.id.createAccountFragment, args)
+
+                            stat(
+                                page = StatPage.ManageWallets,
+                                event = StatEvent.Open(StatPage.NewWallet)
+                            )
+                        }
+                    },
+                    ActionViewItem(
+                        R.drawable.ic_download_20,
+                        R.string.ManageAccounts_ImportWallet
+                    ) {
+                        navController.slideFromRight(R.id.importWalletFragment, args)
+
+                        stat(
+                            page = StatPage.ManageWallets,
+                            event = StatEvent.Open(StatPage.ImportWallet)
+                        )
+                    },
+                    ActionViewItem(
+                        R.drawable.icon_binocule_20,
+                        R.string.ManageAccounts_WatchAddress
+                    ) {
+                        navController.slideFromRight(R.id.watchAddressFragment, args)
+
+                        stat(
+                            page = StatPage.ManageWallets,
+                            event = StatEvent.Open(StatPage.WatchWallet)
                         )
                     }
-                }
-            }
-            AppBar(
-                title = TranslatableString.ResString(R.string.ManageAccounts_Title),
-                navigationIcon = navigationIcon,
-                menuItems = menuItems
-            )
-
-            LazyColumn(modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-                item {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    viewItems?.let { (regularAccounts, watchAccounts) ->
-                        if (regularAccounts.isNotEmpty()) {
-                            AccountsSection(regularAccounts, viewModel, navController)
-                            Spacer(modifier = Modifier.height(32.dp))
-                        }
-
-                        if (watchAccounts.isNotEmpty()) {
-                            AccountsSection(watchAccounts, viewModel, navController)
-                            Spacer(modifier = Modifier.height(32.dp))
-                        }
+                )
+                CellUniversalLawrenceSection(actions) {
+                    RowUniversal(
+                        onClick = it.callback
+                    ) {
+                        Icon(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            painter = painterResource(id = it.icon),
+                            contentDescription = null,
+                            tint = ComposeAppTheme.colors.jacob
+                        )
+                        body_jacob(text = stringResource(id = it.title))
                     }
-
-                    val actions = listOf(
-                        ActionViewItem(R.drawable.ic_plus, R.string.ManageAccounts_CreateNewWallet) {
-                            navController.slideFromRight(R.id.manageAccountsFragment_to_createAccountFragment)
-                        },
-                        ActionViewItem(R.drawable.ic_download_20, R.string.ManageAccounts_ImportWallet) {
-                            navController.slideFromRight(R.id.manageAccountsFragment_to_restoreMnemonicFragment)
-                        },
-                        ActionViewItem(R.drawable.ic_eye_2_20, R.string.ManageAccounts_WatchAddress) {
-                            navController.slideFromRight(R.id.watchAddressFragment)
-                        }
-                    )
-                    CellSingleLineLawrenceSection(actions) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(onClick = it.callback),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                painter = painterResource(id = it.icon),
-                                contentDescription = null,
-                                tint = ComposeAppTheme.colors.jacob
-                            )
-                            Text(
-                                text = stringResource(id = it.title),
-                                style = ComposeAppTheme.typography.body,
-                                color = ComposeAppTheme.colors.jacob
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(32.dp))
-
-                    Text(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                        text = stringResource(id = R.string.ManageAccounts_Hint),
-                        style = ComposeAppTheme.typography.subhead2,
-                        color = ComposeAppTheme.colors.grey
-                    )
                 }
+
+                VSpacer(32.dp)
             }
         }
     }
 }
 
 @Composable
-private fun AccountsSection(accounts: List<AccountViewItem>, viewModel: ManageAccountsViewModel, navController: NavController) {
-    CellMultilineLawrenceSection(items = accounts) { accountViewItem ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable {
-                    viewModel.onSelect(accountViewItem)
-                },
-            verticalAlignment = Alignment.CenterVertically
+private fun AccountsSection(
+    accounts: List<AccountViewItem>,
+    viewModel: ManageAccountsViewModel,
+    navController: NavController
+) {
+    CellUniversalLawrenceSection(items = accounts) { accountViewItem ->
+        RowUniversal(
+            onClick = {
+                viewModel.onSelect(accountViewItem)
+
+                stat(page = StatPage.ManageWallets, event = StatEvent.Select(StatEntity.Wallet))
+            }
         ) {
-            if (accountViewItem.selected) {
-                Icon(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    painter = painterResource(id = R.drawable.ic_radion),
-                    contentDescription = null,
-                    tint = ComposeAppTheme.colors.jacob
-                )
-            } else {
-                Icon(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    painter = painterResource(id = R.drawable.ic_radioff),
-                    contentDescription = null,
-                    tint = ComposeAppTheme.colors.grey
-                )
-            }
+            HsRadioButton(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                selected = accountViewItem.selected,
+                onClick = {
+                    viewModel.onSelect(accountViewItem)
+                    stat(page = StatPage.ManageWallets, event = StatEvent.Select(StatEntity.Wallet))
+                }
+            )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = accountViewItem.title,
-                    style = ComposeAppTheme.typography.body,
-                    color = ComposeAppTheme.colors.leah
-                )
-                Text(
-                    text = accountViewItem.subtitle,
-                    style = ComposeAppTheme.typography.subhead2,
-                    color = ComposeAppTheme.colors.grey
-                )
-            }
-            if (accountViewItem.alert) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_attention_20),
-                    contentDescription = null,
-                    tint = ComposeAppTheme.colors.lucian
-                )
-            }
-            if (accountViewItem.alert && accountViewItem.isWatchAccount) {
-                Spacer(modifier = Modifier.width(12.dp))
+                headline2_leah(text = accountViewItem.title)
+                if (accountViewItem.backupRequired) {
+                    subhead2_lucian(text = stringResource(id = R.string.ManageAccount_BackupRequired_Title))
+                } else if (accountViewItem.migrationRequired) {
+                    subhead2_lucian(text = stringResource(id = R.string.ManageAccount_MigrationRequired_Title))
+                } else {
+                    subhead2_grey(
+                        text = accountViewItem.subtitle,
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1
+                    )
+                }
             }
             if (accountViewItem.isWatchAccount) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_eye_20),
+                    painter = painterResource(id = R.drawable.icon_binocule_20),
                     contentDescription = null,
                     tint = ComposeAppTheme.colors.grey
                 )
             }
-            Icon(
-                modifier = Modifier
-                    .clickable {
-                        navController.slideFromRight(
-                            R.id.manageAccountsFragment_to_manageAccount,
-                            ManageAccountModule.prepareParams(accountViewItem.accountId)
-                        )
-                    }
-                    .padding(12.dp),
-                painter = painterResource(id = R.drawable.ic_more2_20),
-                contentDescription = null,
-                tint = ComposeAppTheme.colors.grey
-            )
-            Spacer(modifier = Modifier.width(4.dp))
+
+            val icon: Int
+            val iconTint: Color
+            if (accountViewItem.showAlertIcon) {
+                icon = R.drawable.icon_warning_2_20
+                iconTint = ComposeAppTheme.colors.lucian
+            } else {
+                icon = R.drawable.ic_more2_20
+                iconTint = ComposeAppTheme.colors.leah
+            }
+
+            ButtonSecondaryCircle(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                icon = icon,
+                tint = iconTint
+            ) {
+                navController.slideFromRight(
+                    R.id.manageAccountFragment,
+                    ManageAccountFragment.Input(accountViewItem.accountId)
+                )
+
+                stat(page = StatPage.ManageWallets, event = StatEvent.Open(StatPage.ManageWallet))
+            }
         }
     }
 }

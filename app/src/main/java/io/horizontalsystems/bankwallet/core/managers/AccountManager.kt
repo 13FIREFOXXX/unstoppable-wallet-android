@@ -6,33 +6,38 @@ import io.horizontalsystems.bankwallet.core.IAccountsStorage
 import io.horizontalsystems.bankwallet.entities.Account
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
-import io.reactivex.Single
-import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.PublishSubject
-import java.util.*
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 class AccountManager(
-        private val storage: IAccountsStorage,
-        private val accountCleaner: IAccountCleaner
+    private val storage: IAccountsStorage,
+    private val accountCleaner: IAccountCleaner
 ) : IAccountManager {
-
-    private val cache = AccountsCache()
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
+    private var accountsCache = mutableMapOf<String, Account>()
     private val accountsSubject = PublishSubject.create<List<Account>>()
     private val accountsDeletedSubject = PublishSubject.create<Unit>()
-    private val activeAccountSubject = PublishSubject.create<Optional<Account>>()
+    private val _activeAccountStateFlow = MutableStateFlow<ActiveAccountState>(ActiveAccountState.NotLoaded)
+    private var currentLevel = Int.MAX_VALUE
 
-    override val activeAccount: Account?
-        get() = cache.activeAccount
+    override val activeAccountStateFlow = _activeAccountStateFlow
 
-    override val activeAccountObservable: Flowable<Optional<Account>>
-        get() = activeAccountSubject.toFlowable(BackpressureStrategy.BUFFER)
+    override val hasNonStandardAccount: Boolean
+        get() = accountsCache.any { it.value.nonStandard }
+
+    override var activeAccount: Account? = null
 
     override val isAccountsEmpty: Boolean
         get() = storage.isAccountsEmpty
 
     override val accounts: List<Account>
-        get() = cache.accountsMap.map { it.value }
+        get() = accountsCache.map { it.value }
 
     override val accountsFlowable: Flowable<List<Account>>
         get() = accountsSubject.toFlowable(BackpressureStrategy.BUFFER)
@@ -40,11 +45,20 @@ class AccountManager(
     override val accountsDeletedFlowable: Flowable<Unit>
         get() = accountsDeletedSubject.toFlowable(BackpressureStrategy.BUFFER)
 
+    private val _newAccountBackupRequiredFlow = MutableStateFlow<Account?>(null)
+    override val newAccountBackupRequiredFlow = _newAccountBackupRequiredFlow.asStateFlow()
+
+    private fun updateCache(account: Account) {
+        accountsCache[account.id] = account
+    }
+
     override fun setActiveAccountId(activeAccountId: String?) {
-        if (cache.activeAccountId != activeAccountId) {
-            storage.activeAccountId = activeAccountId
-            cache.activeAccountId = activeAccountId
-            activeAccountSubject.onNext(Optional.ofNullable(activeAccount))
+        if (activeAccount?.id != activeAccountId) {
+            storage.setActiveAccountId(currentLevel, activeAccountId)
+            activeAccount = activeAccountId?.let { account(it) }
+            _activeAccountStateFlow.update {
+                ActiveAccountState.ActiveAccount(activeAccount)
+            }
         }
     }
 
@@ -52,86 +66,115 @@ class AccountManager(
         return accounts.find { account -> account.id == id }
     }
 
-    override fun loadAccounts() {
-        cache.set(storage.allAccounts())
-        cache.activeAccountId = storage.activeAccountId
+    override fun onHandledBackupRequiredNewAccount() {
+        _newAccountBackupRequiredFlow.update { null }
     }
 
     override fun save(account: Account) {
         storage.save(account)
 
-        cache.set(account)
+        updateCache(account)
         accountsSubject.onNext(accounts)
 
         setActiveAccountId(account.id)
+        if (!account.isBackedUp && !account.isFileBackedUp) {
+            _newAccountBackupRequiredFlow.update {
+                account
+            }
+        }
+    }
+
+    override fun import(accounts: List<Account>) {
+        for (account in accounts) {
+            storage.save(account)
+            updateCache(account)
+        }
+
+        accountsSubject.onNext(accounts)
+
+        if (activeAccount == null) {
+            accounts.minByOrNull { it.name.lowercase() }?.let { account ->
+                setActiveAccountId(account.id)
+                if (!account.isBackedUp && !account.isFileBackedUp) {
+                    _newAccountBackupRequiredFlow.update {
+                        account
+                    }
+                }
+            }
+        }
+    }
+
+    override fun updateAccountLevels(accountIds: List<String>, level: Int) {
+        storage.updateLevels(accountIds, level)
+    }
+
+    override fun updateMaxLevel(level: Int) {
+        storage.updateMaxLevel(level)
     }
 
     override fun update(account: Account) {
         storage.update(account)
 
-        cache.set(account)
+        updateCache(account)
         accountsSubject.onNext(accounts)
 
         activeAccount?.id?.let {
             if (account.id == it) {
-                activeAccountSubject.onNext(Optional.ofNullable(activeAccount))
+                activeAccount = account
+                _activeAccountStateFlow.update { ActiveAccountState.ActiveAccount(activeAccount) }
             }
         }
     }
 
     override fun delete(id: String) {
-        cache.delete(id)
+        accountsCache.remove(id)
         storage.delete(id)
 
         accountsSubject.onNext(accounts)
         accountsDeletedSubject.onNext(Unit)
 
-        if (id == cache.activeAccountId) {
+        if (id == activeAccount?.id) {
             setActiveAccountId(accounts.firstOrNull()?.id)
         }
     }
 
     override fun clear() {
         storage.clear()
-        cache.set(listOf())
+        accountsCache.clear()
         accountsSubject.onNext(listOf())
         accountsDeletedSubject.onNext(Unit)
         setActiveAccountId(null)
     }
 
+    override fun setLevel(level: Int) {
+        currentLevel = level
+
+        accountsCache = storage.allAccounts(level).associateBy { it.id }.toMutableMap()
+
+        val activeAccountIdForLevel = storage.getActiveAccountId(level)
+        if (activeAccount == null || activeAccount?.id != activeAccountIdForLevel) {
+            activeAccount = accountsCache[activeAccountIdForLevel] ?: accounts.firstOrNull()
+            _activeAccountStateFlow.update {
+                ActiveAccountState.ActiveAccount(activeAccount)
+            }
+        }
+
+        accountsSubject.onNext(accounts)
+    }
+
     override fun clearAccounts() {
-        val clearAsync = Single.fromCallable {
+        coroutineScope.launch {
+            delay(3000)
             accountCleaner.clearAccounts(storage.getDeletedAccountIds())
             storage.clearDeleted()
         }
-
-        Single.timer(3, TimeUnit.SECONDS)
-                .flatMap { clearAsync }
-                .subscribeOn(Schedulers.io())
-                .subscribe()
     }
 
-    private class AccountsCache {
-        var activeAccountId: String? = null
-
-        var accountsMap = mutableMapOf<String, Account>()
-            private set
-
-        val activeAccount: Account?
-            get() = activeAccountId?.let { accountsMap[it] }
-
-        fun set(account: Account) {
-            accountsMap[account.id] = account
-        }
-
-        fun set(accounts: List<Account>) {
-            accountsMap = accounts.associateBy { it.id }.toMutableMap()
-        }
-
-        fun delete(id: String) {
-            accountsMap.remove(id)
-        }
-    }
 }
 
 class NoActiveAccount : Exception()
+
+sealed class ActiveAccountState() {
+    class ActiveAccount(val account: Account?) : ActiveAccountState()
+    object NotLoaded : ActiveAccountState()
+}

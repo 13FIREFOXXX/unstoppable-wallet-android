@@ -2,17 +2,18 @@ package io.horizontalsystems.bankwallet.entities.transactionrecords.evm
 
 import io.horizontalsystems.bankwallet.entities.TransactionValue
 import io.horizontalsystems.bankwallet.modules.transactions.TransactionSource
-import io.horizontalsystems.ethereumkit.models.FullTransaction
-import io.horizontalsystems.marketkit.models.PlatformCoin
+import io.horizontalsystems.ethereumkit.models.Transaction
+import io.horizontalsystems.marketkit.models.Token
 
 class EvmOutgoingTransactionRecord(
-    fullTransaction: FullTransaction,
-    baseCoin: PlatformCoin,
-    val value: TransactionValue,
+    transaction: Transaction,
+    baseToken: Token,
+    source: TransactionSource,
     val to: String,
+    val value: TransactionValue,
     val sentToSelf: Boolean,
-    source: TransactionSource
-) : EvmTransactionRecord(fullTransaction, baseCoin, source) {
+    protected: Boolean
+) : EvmTransactionRecord(transaction, baseToken, source, protected) {
 
     override val mainValue = value
 

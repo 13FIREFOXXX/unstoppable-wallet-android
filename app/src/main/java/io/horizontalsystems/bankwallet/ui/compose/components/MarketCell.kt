@@ -1,251 +1,147 @@
 package io.horizontalsystems.bankwallet.ui.compose.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Divider
-import androidx.compose.material.Text
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import coil.compose.rememberAsyncImagePainter
 import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.modules.market.MarketDataValue
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellLeftImage
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellRightInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.HSString
+import io.horizontalsystems.bankwallet.uiv3.components.cell.ImageType
+import io.horizontalsystems.bankwallet.uiv3.components.cell.hs
+import io.horizontalsystems.marketkit.models.Analytics.TechnicalAdvice.Advice
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MarketCoinClear(
-    coinName: String,
-    coinCode: String,
+fun MarketCoin(
+    modifier: Modifier = Modifier,
+    title: String,
+    subtitle: String,
     coinIconUrl: String,
+    alternativeCoinIconUrl: String? = null,
     coinIconPlaceholder: Int,
-    coinRate: String? = null,
+    value: String? = null,
     marketDataValue: MarketDataValue? = null,
     label: String? = null,
-    onClick: (() -> Unit)? = null
-) {
-    MultilineClear(
-        onClick = onClick,
-        borderBottom = true
-    ) {
-        CoinImage(
-            iconUrl = coinIconUrl,
-            placeholder = coinIconPlaceholder,
-            modifier = Modifier
-                .padding(end = 16.dp)
-                .size(24.dp)
-        )
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            MarketCoinFirstRow(coinName, coinRate)
-            Spacer(modifier = Modifier.height(3.dp))
-            MarketCoinSecondRow(coinCode, marketDataValue, label)
-        }
-    }
-}
-
-@Composable
-fun MultilineClear(
-    modifier: Modifier = Modifier,
+    advice: Advice? = null,
     onClick: (() -> Unit)? = null,
-    borderBottom: Boolean = false,
-    content: @Composable RowScope.() -> Unit
+    onLongClick: (() -> Unit)? = null
 ) {
     Box(
         modifier = modifier
-            .height(60.dp)
-            .clickable { onClick?.invoke() }
-    ) {
-        if (borderBottom) {
-            Divider(
-                thickness = 1.dp,
-                color = ComposeAppTheme.colors.steel10,
-                modifier = Modifier.align(Alignment.BottomCenter)
+            .combinedClickable(
+                enabled = onClick != null || onLongClick != null,
+                onClick = onClick ?: { },
+                onLongClick = onLongClick
             )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-fun MarketCoin(
-    coinName: String,
-    coinCode: String,
-    coinIconUrl: String,
-    coinIconPlaceholder: Int,
-    coinRate: String? = null,
-    marketDataValue: MarketDataValue? = null,
-    label: String? = null,
-    onClick: (() -> Unit)? = null
-) {
-    Box(
-        modifier = Modifier
-            .height(60.dp)
-            .background(ComposeAppTheme.colors.tyler)
-            .clickable { onClick?.invoke() },
+            .background(ComposeAppTheme.colors.lawrence)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CoinImage(
-                iconUrl = coinIconUrl,
-                placeholder = coinIconPlaceholder,
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .size(24.dp)
-            )
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MarketCoinFirstRow(coinName, coinRate)
-                Spacer(modifier = Modifier.height(3.dp))
-                MarketCoinSecondRow(coinCode, marketDataValue, label)
-            }
-        }
-    }
-}
-
-@Composable
-fun MarketCoinFirstRow(coinName: String, rate: String?) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = coinName,
-            color = ComposeAppTheme.colors.oz,
-            style = ComposeAppTheme.typography.body,
-            maxLines = 1,
+        CellPrimary(
+            left = {
+                CellLeftImage(
+                    type = ImageType.Ellipse,
+                    size = 32,
+                    painter = rememberAsyncImagePainter(
+                        model = coinIconUrl,
+                        error = alternativeCoinIconUrl?.let { alternativeUrl ->
+                            rememberAsyncImagePainter(
+                                model = alternativeUrl,
+                                error = painterResource(coinIconPlaceholder)
+                            )
+                        } ?: painterResource(coinIconPlaceholder)
+                    ),
+                )
+            },
+            middle = {
+                CellMiddleInfo(
+                    title = title.hs,
+                    badge = advice?.name?.hs,
+                    subtitle = subtitle.hs,
+                    subtitleBadge = label?.hs,
+                )
+            },
+            right = {
+                CellRightInfo(
+                    title = value?.hs ?: "n/a".hs,
+                    subtitle = marketDataValueComponent(marketDataValue)
+                )
+            },
         )
-        rate?.let {
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = rate,
-                color = ComposeAppTheme.colors.leah,
-                style = ComposeAppTheme.typography.body,
-                maxLines = 1,
-            )
-        }
     }
 }
 
 @Composable
-fun MarketCoinSecondRow(
-    coinCode: String,
-    marketDataValue: MarketDataValue?,
-    label: String?
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        label?.let { labelText ->
-            Box(
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(ComposeAppTheme.colors.jeremy)
-            ) {
-                Text(
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 1.dp),
-                    text = labelText,
-                    color = ComposeAppTheme.colors.bran,
-                    style = ComposeAppTheme.typography.microSB,
-                    maxLines = 1,
-                )
-            }
-        }
-        Text(
-            text = coinCode,
-            color = ComposeAppTheme.colors.grey,
-            style = ComposeAppTheme.typography.subhead2,
-            maxLines = 1,
+fun SignalBadge(advice: Advice) {
+    val textColor = when (advice) {
+        Advice.Buy -> ComposeAppTheme.colors.remus
+        Advice.Sell -> ComposeAppTheme.colors.lucian
+        Advice.StrongBuy -> ComposeAppTheme.colors.tyler
+        Advice.StrongSell -> ComposeAppTheme.colors.tyler
+        Advice.Neutral -> ComposeAppTheme.colors.leah
+        else -> ComposeAppTheme.colors.jacob
+    }
+
+    val backgroundColor = when (advice) {
+        Advice.Buy -> ComposeAppTheme.colors.green20
+        Advice.Sell -> ComposeAppTheme.colors.red20
+        Advice.StrongBuy -> ComposeAppTheme.colors.remus
+        Advice.StrongSell -> ComposeAppTheme.colors.lucian
+        Advice.Neutral -> ComposeAppTheme.colors.blade
+        else -> ComposeAppTheme.colors.yellow20
+    }
+
+    val text = when (advice) {
+        Advice.Buy -> stringResource(R.string.Coin_Analytics_Indicators_Buy)
+        Advice.Sell -> stringResource(R.string.Coin_Analytics_Indicators_Sell)
+        Advice.StrongBuy -> stringResource(R.string.Coin_Analytics_Indicators_StrongBuy)
+        Advice.StrongSell -> stringResource(R.string.Coin_Analytics_Indicators_StrongSell)
+        Advice.Neutral -> stringResource(R.string.Coin_Analytics_Indicators_Neutral)
+        else -> stringResource(R.string.Coin_Analytics_Indicators_Risky)
+    }
+
+    BadgeText(
+        text = text,
+        textColor = textColor,
+        background = backgroundColor
+    )
+}
+
+@Composable
+fun marketDataValueComponent(marketDataValue: MarketDataValue?): HSString {
+    return when (marketDataValue) {
+        is MarketDataValue.MarketCap -> marketDataValue.value.hs
+
+        is MarketDataValue.Volume -> marketDataValue.value.hs
+
+        is MarketDataValue.Diff -> formatValueAsDiff(marketDataValue.value).hs(
+            diffColor(marketDataValue.value.raw())
         )
-        marketDataValue?.let {
-            Spacer(modifier = Modifier.weight(1f))
-            MarketDataValueComponent(marketDataValue)
-        }
-    }
-}
 
-@Composable
-private fun MarketDataValueComponent(marketDataValue: MarketDataValue) {
-    when (marketDataValue) {
-        is MarketDataValue.MarketCap -> {
-            Row {
-                Text(
-                    text = "MCap",
-                    color = ComposeAppTheme.colors.jacob,
-                    style = ComposeAppTheme.typography.subhead2,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = marketDataValue.value,
-                    color = ComposeAppTheme.colors.grey,
-                    style = ComposeAppTheme.typography.subhead2,
-                    maxLines = 1,
-                )
-            }
-        }
-        is MarketDataValue.Volume -> {
-            Row {
-                Text(
-                    text = "Vol",
-                    color = ComposeAppTheme.colors.jacob,
-                    style = ComposeAppTheme.typography.subhead2,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = marketDataValue.value,
-                    color = ComposeAppTheme.colors.grey,
-                    style = ComposeAppTheme.typography.subhead2,
-                    maxLines = 1,
-                )
-            }
-        }
-        is MarketDataValue.Diff -> {
-            Text(
-                text = RateText(marketDataValue.value),
-                color = RateColor(marketDataValue.value),
-                style = ComposeAppTheme.typography.subhead2,
-                maxLines = 1,
-            )
-        }
-        is MarketDataValue.DiffNew -> {
-            Text(
-                text = formatValueAsDiff(marketDataValue.value),
-                color = diffColor(marketDataValue.value.raw()),
-                style = ComposeAppTheme.typography.subhead2,
-                maxLines = 1,
-            )
-        }
+        null -> "---".hs
     }
 }
 
 @Preview
 @Composable
-fun PreviewMarketCoin(){
+fun PreviewMarketCoin() {
     ComposeAppTheme {
         MarketCoin(
-            "Ethereum",
-            "ETH",
-            "eth.png",
-            R.drawable.logo_ethereum_24,
-            "$2600",
+            title = "ETH",
+            subtitle = "Ethereum With very long name for token",
+            coinIconUrl = "eth.png",
+            coinIconPlaceholder = R.drawable.logo_ethereum_24,
+            value = "$2600",
         )
     }
 }

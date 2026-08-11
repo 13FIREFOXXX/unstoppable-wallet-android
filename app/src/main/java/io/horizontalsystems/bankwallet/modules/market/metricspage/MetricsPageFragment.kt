@@ -1,142 +1,174 @@
 package io.horizontalsystems.bankwallet.modules.market.metricspage
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.os.bundleOf
 import androidx.fragment.app.viewModels
-import com.google.accompanist.swiperefresh.rememberSwipeRefreshState
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.alternativeImageUrl
 import io.horizontalsystems.bankwallet.core.iconPlaceholder
-import io.horizontalsystems.bankwallet.core.iconUrl
+import io.horizontalsystems.bankwallet.core.imageUrl
 import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.core.stats.statPage
 import io.horizontalsystems.bankwallet.entities.ViewState
 import io.horizontalsystems.bankwallet.modules.chart.ChartViewModel
 import io.horizontalsystems.bankwallet.modules.coin.CoinFragment
-import io.horizontalsystems.bankwallet.modules.coin.overview.Loading
 import io.horizontalsystems.bankwallet.modules.coin.overview.ui.Chart
-import io.horizontalsystems.bankwallet.modules.market.MarketField
+import io.horizontalsystems.bankwallet.modules.coin.overview.ui.Loading
 import io.horizontalsystems.bankwallet.modules.metricchart.MetricsType
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.HSSwipeRefresh
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.components.DescriptionCard
+import io.horizontalsystems.bankwallet.ui.compose.components.HSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.HeaderSorting
+import io.horizontalsystems.bankwallet.ui.compose.components.ListErrorView
+import io.horizontalsystems.bankwallet.ui.compose.components.MarketCoin
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.hsRememberLazyListState
+import io.horizontalsystems.bankwallet.uiv3.components.BoxBordered
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonSize
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonVariant
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSButton
 
-class MetricsPageFragment : BaseFragment() {
+class MetricsPageFragment : BaseComposeFragment() {
 
-    private val metricsType by lazy {
-        requireArguments().getParcelable<MetricsType>(METRICS_TYPE_KEY)
-    }
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<MetricsType>(navController) { metricsType ->
+            val factory = MetricsPageModule.Factory(metricsType)
+            val chartViewModel by viewModels<ChartViewModel> { factory }
+            val viewModel by viewModels<MetricsPageViewModel> { factory }
+            MetricsPage(viewModel, chartViewModel, navController) {
+                onCoinClick(it, navController)
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        val factory = MetricsPageModule.Factory(metricsType!!)
-        val chartViewModel by viewModels<ChartViewModel> { factory }
-        val viewModel by viewModels<MetricsPageViewModel> { factory }
-
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-            setContent {
-                ComposeAppTheme {
-                    MetricsPage(viewModel, chartViewModel) {
-                        onCoinClick(it)
-                    }
-                }
+                stat(page = metricsType.statPage, event = StatEvent.OpenCoin(it))
             }
         }
     }
 
-    private fun onCoinClick(coinUid: String) {
-        val arguments = CoinFragment.prepareParams(coinUid)
+    private fun onCoinClick(coinUid: String, navController: NavController) {
+        val arguments = CoinFragment.Input(coinUid)
 
-        findNavController().slideFromRight(R.id.coinFragment, arguments)
+        navController.slideFromRight(R.id.coinFragment, arguments)
     }
 
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     fun MetricsPage(
         viewModel: MetricsPageViewModel,
         chartViewModel: ChartViewModel,
+        navController: NavController,
         onCoinClick: (String) -> Unit,
     ) {
-        val itemsViewState by viewModel.viewStateLiveData.observeAsState()
-        val chartViewState by chartViewModel.viewStateLiveData.observeAsState()
-        val viewState = itemsViewState?.merge(chartViewState)
-        val marketData by viewModel.marketLiveData.observeAsState()
-        val isRefreshing by viewModel.isRefreshingLiveData.observeAsState(false)
+        val uiState = viewModel.uiState
 
-        Column(Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-            AppBar(
-                title = TranslatableString.ResString(viewModel.metricsType.title),
-                menuItems = listOf(
-                    MenuItem(
-                        title = TranslatableString.ResString(R.string.Button_Close),
-                        icon = R.drawable.ic_close,
-                        onClick = {
-                            findNavController().popBackStack()
-                        }
-                    )
+        HSScaffold(
+            title = "",
+            menuItems = listOf(
+                MenuItem(
+                    title = TranslatableString.ResString(R.string.Button_Close),
+                    icon = R.drawable.ic_close,
+                    onClick = {
+                        navController.popBackStack()
+                    }
                 )
             )
+        ) {
+            Column(Modifier.navigationBarsPadding()) {
+                HSSwipeRefresh(
+                    refreshing = uiState.isRefreshing,
+                    onRefresh = {
+                        viewModel.refresh()
+                        chartViewModel.refresh()
+                    }
+                ) {
+                    Crossfade(uiState.viewState, label = "") { viewState ->
+                        when (viewState) {
+                            ViewState.Loading -> {
+                                Loading()
+                            }
 
-            HSSwipeRefresh(
-                state = rememberSwipeRefreshState(isRefreshing),
-                onRefresh = {
-                    viewModel.refresh()
-                }
-            ) {
-                Crossfade(viewState) { viewState ->
-                    when (viewState) {
-                        is ViewState.Loading -> {
-                            Loading()
-                        }
-                        is ViewState.Error -> {
-                            ListErrorView(stringResource(R.string.SyncError), viewModel::onErrorClick)
-                        }
-                        ViewState.Success -> {
-                            LazyColumn {
-                                item {
-                                    Chart(chartViewModel)
-                                }
-                                marketData?.let { marketData ->
+                            is ViewState.Error -> {
+                                ListErrorView(
+                                    errorText = stringResource(R.string.SyncError),
+                                    onClick = {
+                                        viewModel.onErrorClick()
+                                        chartViewModel.refresh()
+                                    }
+                                )
+                            }
+
+                            ViewState.Success -> {
+                                val listState = hsRememberLazyListState(2, uiState.sortDescending)
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(ComposeAppTheme.colors.lawrence),
+                                    state = listState,
+                                    contentPadding = PaddingValues(bottom = 32.dp),
+                                ) {
                                     item {
-                                        Menu(
-                                            marketData.menu,
-                                            viewModel::onToggleSortType,
-                                            viewModel::onSelectMarketField
+                                        uiState.header.let { header ->
+                                            DescriptionCard(
+                                                header.title,
+                                                header.description,
+                                                header.icon
+                                            )
+                                        }
+                                    }
+                                    item {
+                                        Chart(
+                                            chartViewModel = chartViewModel,
+                                            modifier = Modifier.background(ComposeAppTheme.colors.tyler)
                                         )
                                     }
-                                    items(marketData.marketViewItems) { marketViewItem ->
-                                        MarketCoinClear(
-                                            marketViewItem.fullCoin.coin.name,
-                                            marketViewItem.fullCoin.coin.code,
-                                            marketViewItem.fullCoin.coin.iconUrl,
-                                            marketViewItem.fullCoin.iconPlaceholder,
-                                            marketViewItem.coinRate,
-                                            marketViewItem.marketDataValue,
-                                            marketViewItem.rank,
-                                        ) { onCoinClick(marketViewItem.fullCoin.coin.uid) }
+                                    stickyHeader {
+                                        HeaderSorting(
+                                            borderBottom = true,
+                                            borderTop = true,
+                                            backgroundColor = ComposeAppTheme.colors.lawrence
+                                        ) {
+                                            HSpacer(width = 16.dp)
+                                            HSButton(
+                                                variant = ButtonVariant.Secondary,
+                                                size = ButtonSize.Small,
+                                                title = uiState.toggleButtonTitle,
+                                                icon = painterResource(if (uiState.sortDescending) R.drawable.ic_arrow_down_20 else R.drawable.ic_arrow_up_20),
+                                                onClick = { viewModel.toggleSorting() }
+                                            )
+                                            HSpacer(width = 16.dp)
+                                        }
+                                    }
+                                    items(uiState.viewItems) { viewItem ->
+                                        BoxBordered(bottom = true) {
+                                            MarketCoin(
+                                                title = viewItem.fullCoin.coin.code,
+                                                subtitle = viewItem.subtitle,
+                                                coinIconUrl = viewItem.fullCoin.coin.imageUrl,
+                                                alternativeCoinIconUrl = viewItem.fullCoin.coin.alternativeImageUrl,
+                                                coinIconPlaceholder = viewItem.fullCoin.iconPlaceholder,
+                                                value = viewItem.coinRate,
+                                                marketDataValue = viewItem.marketDataValue,
+                                                label = viewItem.rank,
+                                            ) { onCoinClick(viewItem.fullCoin.coin.uid) }
+                                        }
                                     }
                                 }
                             }
@@ -146,34 +178,5 @@ class MetricsPageFragment : BaseFragment() {
             }
         }
     }
-
-    @Composable
-    private fun Menu(
-        menu: MetricsPageModule.Menu,
-        onToggleSortType: () -> Unit,
-        onSelectMarketField: (MarketField) -> Unit
-    ) {
-        Header(borderBottom = true) {
-            ButtonSecondaryCircle(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 16.dp),
-                icon = if (menu.sortDescending) R.drawable.ic_arrow_down_20 else R.drawable.ic_arrow_up_20,
-                onClick = { onToggleSortType() }
-            )
-            ButtonSecondaryToggle(
-                modifier = Modifier.padding(end = 16.dp),
-                select = menu.marketFieldSelect,
-                onSelect = onSelectMarketField
-            )
-        }
-    }
-
-    companion object {
-        private const val METRICS_TYPE_KEY = "metric_type"
-
-        fun prepareParams(metricType: MetricsType): Bundle {
-            return bundleOf(METRICS_TYPE_KEY to metricType)
-        }
-    }
 }
+

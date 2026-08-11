@@ -1,33 +1,43 @@
 package io.horizontalsystems.bankwallet.ui.compose
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.google.accompanist.swiperefresh.SwipeRefresh
-import com.google.accompanist.swiperefresh.SwipeRefreshIndicator
-import com.google.accompanist.swiperefresh.SwipeRefreshState
+import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun HSSwipeRefresh(
-    state: SwipeRefreshState,
+    refreshing: Boolean,
+    modifier: Modifier = Modifier,
+    topPadding: Int = 0,
     onRefresh: () -> Unit,
-    swipeEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    SwipeRefresh(
-        modifier = Modifier.fillMaxSize(),
-        state = state,
-        onRefresh = onRefresh,
-        swipeEnabled = swipeEnabled,
-        indicator = { state, trigger ->
-            SwipeRefreshIndicator(
-                state = state,
-                refreshTriggerDistance = trigger,
-                scale = true,
-                backgroundColor = ComposeAppTheme.colors.claude,
-                contentColor = ComposeAppTheme.colors.oz,
-            )
-        },
-        content = content
-    )
+    val pullRefreshState = rememberPullRefreshState(refreshing, onRefresh)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .pullRefresh(pullRefreshState)
+    ) {
+        content.invoke()
+        PullRefreshIndicator(
+            refreshing = refreshing,
+            state = pullRefreshState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(topPadding.dp),
+            backgroundColor = ComposeAppTheme.colors.blade,
+            contentColor = ComposeAppTheme.colors.leah,
+            scale = true
+        )
+    }
 }

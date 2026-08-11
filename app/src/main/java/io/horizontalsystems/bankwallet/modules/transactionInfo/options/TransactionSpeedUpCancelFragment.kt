@@ -1,185 +1,139 @@
 package io.horizontalsystems.bankwallet.modules.transactionInfo.options
 
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.os.Parcelable
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.dp
-import androidx.core.os.bundleOf
-import androidx.fragment.app.viewModels
-import androidx.navigation.navGraphViewModels
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
 import io.horizontalsystems.bankwallet.core.AppLogger
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.databinding.FragmentConfirmationSendEvmBinding
-import io.horizontalsystems.bankwallet.modules.evmfee.EvmFeeCellViewModel
-import io.horizontalsystems.bankwallet.modules.sendevmtransaction.SendEvmTransactionViewModel
-import io.horizontalsystems.bankwallet.modules.transactionInfo.TransactionInfoOption
-import io.horizontalsystems.bankwallet.modules.transactionInfo.TransactionInfoViewModel
-import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.setNavigationResultX
+import io.horizontalsystems.bankwallet.core.slideFromBottom
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.modules.confirm.ConfirmTransactionScreen
+import io.horizontalsystems.bankwallet.modules.sendevmtransaction.SendEvmTransactionView
 import io.horizontalsystems.bankwallet.ui.compose.components.ButtonPrimaryYellow
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.core.SnackbarDuration
 import io.horizontalsystems.core.helpers.HudHelper
-import io.horizontalsystems.snackbar.CustomSnackbar
-import io.horizontalsystems.snackbar.SnackbarDuration
+import io.horizontalsystems.marketkit.models.BlockchainType
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.parcelize.Parcelize
 
-class TransactionSpeedUpCancelFragment : BaseFragment() {
+class TransactionSpeedUpCancelFragment : BaseComposeFragment() {
 
-    private val logger = AppLogger("tx-speedUp-cancel")
-    private val transactionInfoViewModel by navGraphViewModels<TransactionInfoViewModel>(R.id.transactionInfoFragment)
-    private val optionType by lazy {
-        arguments?.getParcelable<TransactionInfoOption.Type>(
-            OPTION_TYPE_KEY
-        )!!
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            TransactionSpeedUpCancelScreen(navController, input)
+        }
     }
-    private val transactionHash by lazy { arguments?.getString(TRANSACTION_HASH_KEY)!! }
 
-    private val vmFactory by lazy {
-        TransactionInfoOptionsModule.Factory(
-            optionType,
-            transactionHash,
-            transactionInfoViewModel.source
+    @Parcelize
+    data class Input(
+        val blockchainType: BlockchainType,
+        val optionType: SpeedUpCancelType,
+        val transactionHash: String
+    ) : Parcelable
+
+    @Parcelize
+    data class Result(val success: Boolean) : Parcelable
+}
+
+@Composable
+private fun TransactionSpeedUpCancelScreen(
+    navController: NavController,
+    input: TransactionSpeedUpCancelFragment.Input
+) {
+    val logger = remember { AppLogger("tx-speedUp-cancel") }
+    val view = LocalView.current
+
+    val viewModelStoreOwner = remember(navController.currentBackStackEntry) {
+        navController.getBackStackEntry(R.id.transactionSpeedUpCancelFragment)
+    }
+
+    val viewModel = viewModel<TransactionSpeedUpCancelViewModel>(
+        viewModelStoreOwner = viewModelStoreOwner,
+        factory = TransactionSpeedUpCancelViewModel.Factory(
+            input.blockchainType,
+            input.transactionHash,
+            input.optionType,
+        )
+    )
+
+    val uiState = viewModel.uiState
+
+    LaunchedEffect(uiState.error) {
+        if (uiState.error is TransactionAlreadyInBlock) {
+            HudHelper.showErrorMessage(view, R.string.TransactionInfoOptions_Warning_TransactionInBlock)
+            navController.popBackStack()
+        }
+    }
+
+    val sendTransactionState = uiState.sendTransactionState
+
+    ConfirmTransactionScreen(
+        title = viewModel.title,
+        onClickBack = { navController.popBackStack() },
+        onClickSettings = {
+            navController.slideFromBottom(R.id.transactionSpeedUpCancelTransactionSettings)
+        },
+        onClickClose = null,
+        buttonsSlot = {
+            val buttonTitle = viewModel.buttonTitle
+            val coroutineScope = rememberCoroutineScope()
+            var buttonEnabled by remember { mutableStateOf(true) }
+
+            ButtonPrimaryYellow(
+                modifier = Modifier.fillMaxWidth(),
+                title = buttonTitle,
+                onClick = {
+                    logger.info("click $buttonTitle button")
+
+                    coroutineScope.launch {
+                        buttonEnabled = false
+                        HudHelper.showInProcessMessage(view, R.string.Send_Sending, SnackbarDuration.INDEFINITE)
+
+                        val result = try {
+                            logger.info("sending tx")
+                            viewModel.send()
+                            logger.info("success")
+
+                            HudHelper.showSuccessMessage(view, R.string.Hud_Text_Done)
+                            delay(1200)
+                            TransactionSpeedUpCancelFragment.Result(true)
+                        } catch (t: Throwable) {
+                            logger.warning("failed", t)
+                            HudHelper.showErrorMessage(view, t.javaClass.simpleName)
+                            TransactionSpeedUpCancelFragment.Result(false)
+                        }
+
+                        buttonEnabled = true
+                        navController.setNavigationResultX(result)
+                        navController.popBackStack()
+                    }
+
+                },
+                enabled = uiState.sendEnabled && buttonEnabled
+            )
+        }
+    ) {
+        SendEvmTransactionView(
+            navController,
+            uiState.sectionViewItems,
+            sendTransactionState.cautions,
+            sendTransactionState.fields,
+            sendTransactionState.networkFee,
+            StatPage.Resend
         )
     }
-    private val speedUpCancelViewModel by viewModels<TransactionSpeedUpCancelViewModel> { vmFactory }
-    private val sendEvmTransactionViewModel by viewModels<SendEvmTransactionViewModel> { vmFactory }
-    private val feeViewModel by navGraphViewModels<EvmFeeCellViewModel>(R.id.transactionSpeedUpCancelFragment) { vmFactory }
-
-    private var snackbarInProcess: CustomSnackbar? = null
-
-    private var _binding: FragmentConfirmationSendEvmBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentConfirmationSendEvmBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        snackbarInProcess?.dismiss()
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.menuClose -> {
-                    findNavController().popBackStack(R.id.transactionInfoFragment, true)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        binding.toolbar.title = speedUpCancelViewModel.title
-
-        binding.toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
-        }
-
-        sendEvmTransactionViewModel.sendingLiveData.observe(viewLifecycleOwner) {
-            snackbarInProcess = HudHelper.showInProcessMessage(
-                requireView(),
-                R.string.Send_Sending,
-                SnackbarDuration.INDEFINITE
-            )
-        }
-
-        sendEvmTransactionViewModel.sendSuccessLiveData.observe(
-            viewLifecycleOwner
-        ) {
-            HudHelper.showSuccessMessage(
-                requireActivity().findViewById(android.R.id.content),
-                R.string.Hud_Text_Done
-            )
-            Handler(Looper.getMainLooper()).postDelayed({
-                findNavController().popBackStack(R.id.transactionInfoFragment, true)
-            }, 1200)
-        }
-
-        sendEvmTransactionViewModel.sendFailedLiveData.observe(viewLifecycleOwner) {
-            HudHelper.showErrorMessage(requireActivity().findViewById(android.R.id.content), it)
-
-            Handler(Looper.getMainLooper()).postDelayed({
-                findNavController().popBackStack()
-            }, 1200)
-        }
-
-        binding.sendEvmTransactionView.init(
-            sendEvmTransactionViewModel,
-            feeViewModel,
-            viewLifecycleOwner,
-            findNavController(),
-            R.id.transactionSpeedUpCancelFragment,
-            speedUpCancelViewModel.description
-        )
-
-        if (speedUpCancelViewModel.isTransactionPending) {
-            sendEvmTransactionViewModel.sendEnabledLiveData.observe(viewLifecycleOwner) { enabled ->
-                setButton(enabled)
-            }
-        } else {
-            setButton(false)
-            HudHelper.showErrorMessage(
-                requireActivity().findViewById(android.R.id.content),
-                R.string.TransactionInfoOptions_Warning_TransactionInBlock
-            )
-            Handler(Looper.getMainLooper()).postDelayed({
-                findNavController().popBackStack(R.id.transactionInfoFragment, true)
-            }, 1500)
-        }
-
-        binding.buttonSendCompose.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-        )
-
-        setButton()
-    }
-
-    private fun setButton(enabled: Boolean = false) {
-        binding.buttonSendCompose.setContent {
-            ComposeAppTheme {
-                ButtonPrimaryYellow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
-                    title = speedUpCancelViewModel.buttonTitle,
-                    onClick = {
-                        logger.info("click send button")
-                        sendEvmTransactionViewModel.send(logger)
-                    },
-                    enabled = enabled
-                )
-            }
-        }
-    }
-
-    companion object {
-        private const val OPTION_TYPE_KEY = "option_type_key"
-        private const val TRANSACTION_HASH_KEY = "transaction_hash_key"
-
-        fun prepareParams(
-            optionType: TransactionInfoOption.Type,
-            transactionHash: String
-        ): Bundle {
-            return bundleOf(
-                OPTION_TYPE_KEY to optionType,
-                TRANSACTION_HASH_KEY to transactionHash
-            )
-        }
-    }
-
 }

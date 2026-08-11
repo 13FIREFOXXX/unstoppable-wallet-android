@@ -10,7 +10,7 @@ import io.horizontalsystems.ethereumkit.models.Address
 import io.horizontalsystems.ethereumkit.models.Chain
 import io.horizontalsystems.ethereumkit.models.TransactionData
 import io.reactivex.Flowable
-import java.math.BigInteger
+import java.math.BigDecimal
 
 class EvmAdapter(evmKitWrapper: EvmKitWrapper, coinManager: ICoinManager) :
     BaseEvmAdapter(evmKitWrapper, decimal, coinManager) {
@@ -52,21 +52,24 @@ class EvmAdapter(evmKitWrapper: EvmKitWrapper, coinManager: ICoinManager) :
 
     // ISendEthereumAdapter
 
-    override fun getTransactionData(amount: BigInteger, address: Address): TransactionData {
-        return TransactionData(address, amount, byteArrayOf())
+    override fun getTransactionData(amount: BigDecimal, address: Address): TransactionData {
+        val amountBigInt = amount.movePointRight(decimal).toBigInteger()
+        return TransactionData(address, amountBigInt, byteArrayOf())
     }
 
     companion object {
         const val decimal = 18
 
-        fun clear(walletId: String, testMode: Boolean) {
-            val networkTypes = when {
-                testMode -> listOf(Chain.EthereumRopsten)
-                else -> listOf(
-                    Chain.Ethereum,
-                    Chain.BinanceSmartChain
-                )
-            }
+        fun clear(walletId: String) {
+            val networkTypes = listOf(
+                Chain.Ethereum,
+                Chain.BinanceSmartChain,
+                Chain.Polygon,
+                Chain.Avalanche,
+                Chain.Optimism,
+                Chain.ArbitrumOne,
+                Chain.Gnosis,
+            )
             networkTypes.forEach {
                 EthereumKit.clear(App.instance, it, walletId)
             }

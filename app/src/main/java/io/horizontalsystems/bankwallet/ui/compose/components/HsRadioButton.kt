@@ -1,21 +1,31 @@
 package io.horizontalsystems.bankwallet.ui.compose.components
 
-import androidx.compose.material.RadioButton
-import androidx.compose.material.RadioButtonDefaults
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import io.horizontalsystems.bankwallet.R
 
 @Composable
 fun HsRadioButton(
+    modifier: Modifier = Modifier,
     selected: Boolean,
-    onClick: (() -> Unit)?,
+    onClick: () -> Unit,
 ) {
-    RadioButton(
-        selected = selected,
-        onClick = onClick,
-        colors = RadioButtonDefaults.colors(
-            selectedColor = ComposeAppTheme.colors.jacob,
-            unselectedColor = ComposeAppTheme.colors.grey
+    val painterResource = if (selected) {
+        painterResource(id = R.drawable.radio_on_24)
+    } else {
+        painterResource(id = R.drawable.radio_off_24)
+    }
+
+    HsIconButton(
+        modifier = modifier,
+        onClick = onClick
+    ) {
+        Image(
+            painter = painterResource,
+            contentDescription = null
         )
-    )
+    }
+
 }

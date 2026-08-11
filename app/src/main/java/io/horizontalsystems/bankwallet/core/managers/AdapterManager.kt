@@ -1,80 +1,77 @@
 package io.horizontalsystems.bankwallet.core.managers
 
-import android.os.Handler
-import android.os.HandlerThread
-import io.horizontalsystems.bankwallet.core.*
-import io.horizontalsystems.bankwallet.core.adapters.BaseEvmAdapter
-import io.horizontalsystems.bankwallet.core.adapters.BinanceAdapter
+import io.horizontalsystems.bankwallet.core.IAdapter
+import io.horizontalsystems.bankwallet.core.IAdapterManager
+import io.horizontalsystems.bankwallet.core.IBalanceAdapter
+import io.horizontalsystems.bankwallet.core.IReceiveAdapter
+import io.horizontalsystems.bankwallet.core.IWalletManager
 import io.horizontalsystems.bankwallet.core.factories.AdapterFactory
 import io.horizontalsystems.bankwallet.entities.Wallet
-import io.horizontalsystems.marketkit.models.CoinType
-import io.horizontalsystems.marketkit.models.PlatformCoin
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.Token
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.PublishSubject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
 import java.util.concurrent.ConcurrentHashMap
 
 class AdapterManager(
     private val walletManager: IWalletManager,
     private val adapterFactory: AdapterFactory,
-    private val ethereumKitManager: EvmKitManager,
-    private val binanceSmartChainKitManager: EvmKitManager,
-    private val binanceKitManager: BinanceKitManager
-) : IAdapterManager, HandlerThread("A") {
+    private val btcBlockchainManager: BtcBlockchainManager,
+    private val evmBlockchainManager: EvmBlockchainManager,
+    private val solanaKitManager: SolanaKitManager,
+    private val tronKitManager: TronKitManager,
+    private val tonKitManager: TonKitManager,
+    private val stellarKitManager: StellarKitManager,
+    private val moneroNodeManager: MoneroNodeManager
+) : IAdapterManager {
 
-    private val handler: Handler
-    private val disposables = CompositeDisposable()
+    private val coroutineScope = CoroutineScope(Dispatchers.Default)
     private val adaptersReadySubject = PublishSubject.create<Map<Wallet, IAdapter>>()
     private val adaptersMap = ConcurrentHashMap<Wallet, IAdapter>()
 
     override val adaptersReadyObservable: Flowable<Map<Wallet, IAdapter>> =
         adaptersReadySubject.toFlowable(BackpressureStrategy.BUFFER)
 
-    init {
-        start()
-        handler = Handler(looper)
-
-        disposables.add(walletManager.activeWalletsUpdatedObservable
-            .subscribeOn(Schedulers.io())
-            .observeOn(Schedulers.io())
-            .subscribe { wallets ->
+    override fun startAdapterManager() {
+        coroutineScope.launch {
+            walletManager.activeWalletsUpdatedObservable.asFlow().collect { wallets ->
                 initAdapters(wallets)
             }
-        )
-
-        ethereumKitManager.evmKitUpdatedObservable
-            .subscribeIO {
-                handleUpdatedEthereumKit()
+        }
+        coroutineScope.launch {
+            btcBlockchainManager.restoreModeUpdatedObservable.asFlow().collect {
+                handleUpdatedRestoreMode(it)
             }
-            .let {
-                disposables.add(it)
+        }
+        coroutineScope.launch {
+            solanaKitManager.kitStoppedObservable.asFlow().collect {
+                handleUpdatedKit(BlockchainType.Solana)
             }
-
-        binanceSmartChainKitManager.evmKitUpdatedObservable
-            .subscribeIO {
-                handleUpdatedBinanceSmartChainKit()
+        }
+        for (blockchain in evmBlockchainManager.allBlockchains) {
+            coroutineScope.launch {
+                evmBlockchainManager.getEvmKitManager(blockchain.type).evmKitUpdatedObservable.asFlow()
+                    .collect {
+                        handleUpdatedKit(blockchain.type)
+                    }
             }
-            .let {
-                disposables.add(it)
+        }
+        coroutineScope.launch {
+            moneroNodeManager.currentNodeUpdatedFlow.collect {
+                handleUpdatedKit(BlockchainType.Monero)
             }
-    }
-
-    private fun handleUpdatedEthereumKit() {
-        handleUpdatedKit {
-            it.coinType is CoinType.Ethereum || it.coinType is CoinType.Erc20
         }
     }
 
-    private fun handleUpdatedBinanceSmartChainKit() {
-        handleUpdatedKit {
-            it.coinType is CoinType.BinanceSmartChain || it.coinType is CoinType.Bep20
+    private fun handleUpdatedKit(blockchainType: BlockchainType) {
+        val wallets = adaptersMap.keys().toList().filter {
+            it.token.blockchain.type == blockchainType
         }
-    }
-
-    private fun handleUpdatedKit(filter: (Wallet) -> Boolean) {
-        val wallets = adaptersMap.keys().toList().filter(filter)
 
         if (wallets.isEmpty()) return
 
@@ -86,20 +83,32 @@ class AdapterManager(
         initAdapters(walletManager.activeWallets)
     }
 
-    override fun preloadAdapters() {
-        handler.post {
-            initAdapters(walletManager.activeWallets)
+    private fun handleUpdatedRestoreMode(blockchainType: BlockchainType) {
+        val wallets = adaptersMap.keys().toList().filter {
+            it.token.blockchainType == blockchainType
         }
+
+        if (wallets.isEmpty()) return
+
+        wallets.forEach {
+            adaptersMap[it]?.stop()
+            adaptersMap.remove(it)
+        }
+
+        initAdapters(walletManager.activeWallets)
     }
 
-    override fun refresh() {
-        handler.post {
-            adaptersMap.values.forEach { it.refresh() }
+    override suspend fun refresh() {
+        adaptersMap.values.forEach { it.refresh() }
+
+        for (blockchain in evmBlockchainManager.allBlockchains) {
+            evmBlockchainManager.getEvmKitManager(blockchain.type).evmKitWrapper?.evmKit?.refresh()
         }
 
-        ethereumKitManager.evmKitWrapper?.evmKit?.refresh()
-        binanceSmartChainKitManager.evmKitWrapper?.evmKit?.refresh()
-        binanceKitManager.binanceKit?.refresh()
+        solanaKitManager.solanaKitWrapper?.solanaKit?.refresh()
+        tronKitManager.tronKitWrapper?.tronKit?.refresh()
+        tonKitManager.tonKitWrapper?.tonKit?.refresh()
+        stellarKitManager.stellarKitWrapper?.stellarKit?.refresh()
     }
 
     @Synchronized
@@ -110,7 +119,7 @@ class AdapterManager(
         wallets.forEach { wallet ->
             var adapter = currentAdapters.remove(wallet)
             if (adapter == null) {
-                adapterFactory.adapter(wallet)?.let {
+                adapterFactory.getAdapterOrNull(wallet)?.let {
                     it.start()
 
                     adapter = it
@@ -130,63 +139,19 @@ class AdapterManager(
         }
     }
 
-    /**
-     * Partial refresh of adapters
-     * For the given list of wallets do:
-     * - remove corresponding adapters from adaptersMap and stop them
-     * - create new adapters, start and add them to adaptersMap
-     * - trigger adaptersReadySubject
-     */
-    @Synchronized
-    override fun refreshAdapters(wallets: List<Wallet>) {
-        handler.post {
-            val walletsToRefresh = wallets.filter { adaptersMap.containsKey(it) }
-
-            //remove and stop adapters
-            walletsToRefresh.forEach { wallet ->
-                adaptersMap.remove(wallet)?.let { previousAdapter ->
-                    previousAdapter.stop()
-                    adapterFactory.unlinkAdapter(wallet)
-                }
-            }
-
-            //add and start new adapters
-            walletsToRefresh.forEach { wallet ->
-                adapterFactory.adapter(wallet)?.let { adapter ->
-                    adaptersMap[wallet] = adapter
-                    adapter.start()
-                }
-            }
-
-            adaptersReadySubject.onNext(adaptersMap)
-        }
-    }
-
     override fun refreshByWallet(wallet: Wallet) {
-        val adapter = adaptersMap[wallet] ?: return
+        val blockchain = evmBlockchainManager.getBlockchain(wallet.token)
 
-        when (adapter) {
-            is BinanceAdapter -> binanceKitManager.binanceKit?.refresh()
-            is BaseEvmAdapter -> {
-                when (wallet.coinType) {
-                    CoinType.Ethereum, is CoinType.Erc20 -> ethereumKitManager.evmKitWrapper?.evmKit?.refresh()
-                    CoinType.BinanceSmartChain, is CoinType.Bep20 -> binanceSmartChainKitManager.evmKitWrapper?.evmKit?.refresh()
-                }
-            }
-            else -> adapter.refresh()
+        if (blockchain != null) {
+            evmBlockchainManager.getEvmKitManager(blockchain.type).evmKitWrapper?.evmKit?.refresh()
+        } else {
+            adaptersMap[wallet]?.refresh()
         }
-
     }
 
-    override fun getAdapterForWallet(wallet: Wallet): IAdapter? {
-        return adaptersMap[wallet]
-    }
-
-    override fun getAdapterForPlatformCoin(platformCoin: PlatformCoin): IAdapter? {
-        return walletManager.activeWallets.firstOrNull { it.platformCoin == platformCoin }
-            ?.let { wallet ->
-                adaptersMap[wallet]
-            }
+    override fun <T> getAdapterForToken(token: Token): T? {
+        return walletManager.activeWallets.firstOrNull { it.token == token }
+            ?.let { getAdapterForWallet(it) }
     }
 
     override fun getBalanceAdapterForWallet(wallet: Wallet): IBalanceAdapter? {
@@ -197,4 +162,8 @@ class AdapterManager(
         return adaptersMap[wallet]?.let { it as? IReceiveAdapter }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    override fun <T> getAdapterForWallet(wallet: Wallet): T? {
+        return adaptersMap[wallet] as? T
+    }
 }

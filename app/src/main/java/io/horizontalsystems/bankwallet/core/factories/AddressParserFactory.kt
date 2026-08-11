@@ -1,40 +1,47 @@
 package io.horizontalsystems.bankwallet.core.factories
 
-import io.horizontalsystems.bankwallet.core.IAddressParser
-import io.horizontalsystems.bankwallet.core.utils.AddressParser
-import io.horizontalsystems.marketkit.models.CoinType
+import io.horizontalsystems.bankwallet.core.managers.EvmBlockchainManager
+import io.horizontalsystems.marketkit.models.BlockchainType
 
-class AddressParserFactory {
-    fun parser(coinType: CoinType): IAddressParser {
-        return when (coinType) {
-            is CoinType.Bitcoin -> AddressParser("bitcoin", true)
-            is CoinType.Litecoin -> AddressParser("litecoin", true)
-            is CoinType.BitcoinCash -> AddressParser("bitcoincash", false)
-            is CoinType.Dash -> AddressParser("dash", true)
-            is CoinType.Ethereum -> AddressParser("ethereum", true)
-            is CoinType.Erc20 -> AddressParser("", true)
-            is CoinType.BinanceSmartChain -> AddressParser("", true)
-            is CoinType.Bep20 -> AddressParser("", true)
-            is CoinType.Bep2 -> AddressParser("binance", true)
-            is CoinType.Zcash -> AddressParser("zcash", true)
-            is CoinType.Avalanche,
-            is CoinType.Fantom,
-            is CoinType.HarmonyShard0,
-            is CoinType.HuobiToken,
-            is CoinType.Iotex,
-            is CoinType.Moonriver,
-            is CoinType.OkexChain,
-            CoinType.EthereumOptimism,
-            CoinType.EthereumArbitrumOne,
-            is CoinType.OptimismErc20,
-            is CoinType.ArbitrumOneErc20,
-            is CoinType.Polygon, is CoinType.Mrc20, //todo add new types support
-            is CoinType.Solana,
-            is CoinType.Sora,
-            is CoinType.Tomochain,
-            is CoinType.Xdai,
-            is CoinType.Unsupported -> AddressParser("", false)
+val BlockchainType.uriScheme: String?
+    get() {
+        if (EvmBlockchainManager.blockchainTypes.contains(this)) {
+            return "ethereum"
+        }
+
+        return when (this) {
+            BlockchainType.Bitcoin -> "bitcoin"
+            BlockchainType.BitcoinCash -> "bitcoincash"
+            BlockchainType.ECash -> "ecash"
+            BlockchainType.Litecoin -> "litecoin"
+            BlockchainType.Dash -> "dash"
+            BlockchainType.Zcash -> "zcash"
+            BlockchainType.Ethereum -> "ethereum"
+            BlockchainType.Ton -> "toncoin"
+            BlockchainType.Tron -> "tron"
+            BlockchainType.Stellar -> "stellar"
+            BlockchainType.Monero -> "monero"
+            else -> null
         }
     }
 
-}
+val BlockchainType.removeScheme: Boolean
+    get() {
+        if (EvmBlockchainManager.blockchainTypes.contains(this)) {
+            return true
+        }
+
+        return when (this) {
+            BlockchainType.Bitcoin,
+            BlockchainType.Litecoin,
+            BlockchainType.Dash,
+            BlockchainType.Zcash,
+            BlockchainType.Ethereum,
+            BlockchainType.Ton,
+            BlockchainType.Tron,
+            BlockchainType.Stellar,
+            BlockchainType.Monero -> true
+
+            else -> false
+        }
+    }

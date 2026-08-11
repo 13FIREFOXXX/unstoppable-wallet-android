@@ -1,32 +1,35 @@
 package io.horizontalsystems.bankwallet.modules.market.tvl
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.viewModels
-import com.google.accompanist.swiperefresh.rememberSwipeRefreshState
+import androidx.navigation.NavController
+import coil.compose.rememberAsyncImagePainter
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
 import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
 import io.horizontalsystems.bankwallet.entities.CurrencyValue
 import io.horizontalsystems.bankwallet.entities.ViewState
 import io.horizontalsystems.bankwallet.modules.coin.CoinFragment
-import io.horizontalsystems.bankwallet.modules.coin.overview.Loading
 import io.horizontalsystems.bankwallet.modules.coin.overview.ui.Chart
+import io.horizontalsystems.bankwallet.modules.coin.overview.ui.Loading
 import io.horizontalsystems.bankwallet.modules.market.MarketDataValue
 import io.horizontalsystems.bankwallet.modules.market.Value
 import io.horizontalsystems.bankwallet.modules.market.tvl.TvlModule.SelectorDialogState
@@ -35,94 +38,143 @@ import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.HSSwipeRefresh
 import io.horizontalsystems.bankwallet.ui.compose.Select
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.components.AlertGroup
+import io.horizontalsystems.bankwallet.ui.compose.components.DescriptionCard
+import io.horizontalsystems.bankwallet.ui.compose.components.HSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.HeaderSorting
+import io.horizontalsystems.bankwallet.ui.compose.components.HsDivider
+import io.horizontalsystems.bankwallet.ui.compose.components.ListErrorView
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.components.marketDataValueComponent
+import io.horizontalsystems.bankwallet.ui.compose.hsRememberLazyListState
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellLeftImage
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellRightInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.ImageType
+import io.horizontalsystems.bankwallet.uiv3.components.cell.hs
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonSize
+import io.horizontalsystems.bankwallet.uiv3.components.controls.ButtonVariant
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSButton
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSDropdownButton
+import io.horizontalsystems.bankwallet.uiv3.components.controls.HSIconButton
 import io.horizontalsystems.core.helpers.HudHelper
 
-class TvlFragment : BaseFragment() {
+class TvlFragment : BaseComposeFragment() {
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        val vmFactory = TvlModule.Factory()
-        val tvlChartViewModel by viewModels<TvlChartViewModel> { vmFactory }
-        val viewModel by viewModels<TvlViewModel> { vmFactory }
-
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-            setContent {
-                ComposeAppTheme {
-                    TvlScreen(viewModel, tvlChartViewModel) { onCoinClick(it) }
-                }
-            }
-        }
-    }
-
-    private fun onCoinClick(coinUid: String?) {
-        if (coinUid != null) {
-            val arguments = CoinFragment.prepareParams(coinUid)
-            findNavController().slideFromRight(R.id.coinFragment, arguments)
-        } else {
-            HudHelper.showWarningMessage(requireView(), R.string.MarketGlobalMetrics_CoinNotSupported)
-        }
-    }
+    private val vmFactory by lazy { TvlModule.Factory() }
+    private val tvlChartViewModel by viewModels<TvlChartViewModel> { vmFactory }
+    private val viewModel by viewModels<TvlViewModel> { vmFactory }
 
     @Composable
-    private fun TvlScreen(
-        tvlViewModel: TvlViewModel,
-        chartViewModel: TvlChartViewModel,
-        onCoinClick: (String?) -> Unit
-    ) {
-        val itemsViewState by tvlViewModel.viewStateLiveData.observeAsState()
-        val chartViewState by chartViewModel.viewStateLiveData.observeAsState()
-        val viewState = itemsViewState?.merge(chartViewState)
-        val tvlData by tvlViewModel.tvlLiveData.observeAsState()
-        val tvlDiffType by tvlViewModel.tvlDiffTypeLiveData.observeAsState()
-        val isRefreshing by tvlViewModel.isRefreshingLiveData.observeAsState(false)
-        val chainSelectorDialogState by tvlViewModel.chainSelectorDialogStateLiveData.observeAsState(SelectorDialogState.Closed)
+    override fun GetContent(navController: NavController) {
+        TvlScreen(viewModel, tvlChartViewModel, navController) { onCoinClick(it, navController) }
+    }
 
-        Column(modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-            AppBar(
-                title = TranslatableString.ResString(R.string.MarketGlobalMetrics_TvlInDefi),
-                menuItems = listOf(
-                    MenuItem(
-                        title = TranslatableString.ResString(R.string.Button_Close),
-                        icon = R.drawable.ic_close,
-                        onClick = {
-                            findNavController().popBackStack()
-                        }
-                    )
-                )
+    private fun onCoinClick(coinUid: String?, navController: NavController) {
+        if (coinUid != null) {
+            val arguments = CoinFragment.Input(coinUid)
+            navController.slideFromRight(R.id.coinFragment, arguments)
+
+            stat(page = StatPage.GlobalMetricsTvlInDefi, event = StatEvent.OpenCoin(coinUid))
+        } else {
+            HudHelper.showWarningMessage(requireView(), R.string.MarketGlobalMetrics_NoCoin)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TvlScreen(
+    tvlViewModel: TvlViewModel,
+    chartViewModel: TvlChartViewModel,
+    navController: NavController,
+    onCoinClick: (String?) -> Unit
+) {
+    val itemsViewState by tvlViewModel.viewStateLiveData.observeAsState()
+    val viewState = itemsViewState?.merge(chartViewModel.uiState.viewState)
+    val tvlData by tvlViewModel.tvlLiveData.observeAsState()
+    val tvlDiffType by tvlViewModel.tvlDiffTypeLiveData.observeAsState()
+    val isRefreshing by tvlViewModel.isRefreshingLiveData.observeAsState(false)
+    val chainSelectorDialogState by tvlViewModel.chainSelectorDialogStateLiveData.observeAsState(
+        SelectorDialogState.Closed
+    )
+
+    HSScaffold(
+        title = "",
+        menuItems = listOf(
+            MenuItem(
+                title = TranslatableString.ResString(R.string.Button_Close),
+                icon = R.drawable.ic_close,
+                onClick = {
+                    navController.popBackStack()
+                }
             )
-
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+        ) {
             HSSwipeRefresh(
-                state = rememberSwipeRefreshState(isRefreshing),
+                refreshing = isRefreshing,
                 onRefresh = {
                     tvlViewModel.refresh()
+                    chartViewModel.refresh()
                 }
             ) {
-                Crossfade(viewState) { viewState ->
+                Crossfade(viewState, label = "") { viewState ->
                     when (viewState) {
-                        is ViewState.Loading -> {
+                        ViewState.Loading -> {
                             Loading()
                         }
+
                         is ViewState.Error -> {
-                            ListErrorView(stringResource(R.string.SyncError), tvlViewModel::onErrorClick)
+                            ListErrorView(
+                                errorText = stringResource(R.string.SyncError),
+                                onClick = {
+                                    tvlViewModel.onErrorClick()
+                                    chartViewModel.refresh()
+                                }
+                            )
                         }
+
                         ViewState.Success -> {
-                            LazyColumn {
+                            val listState = hsRememberLazyListState(
+                                2,
+                                tvlData?.chainSelect?.selected,
+                                tvlData?.sortDescending
+                            )
+
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(ComposeAppTheme.colors.lawrence),
+                                contentPadding = PaddingValues(bottom = 32.dp),
+                            ) {
                                 item {
-                                    Chart(chartViewModel) {
+                                    tvlViewModel.header.let { header ->
+                                        DescriptionCard(
+                                            header.title,
+                                            header.description,
+                                            header.icon
+                                        )
+                                    }
+                                }
+                                item {
+                                    Chart(
+                                        modifier = Modifier.background(ComposeAppTheme.colors.tyler),
+                                        chartViewModel = chartViewModel
+                                    ) {
                                         tvlViewModel.onSelectChartInterval(it)
                                     }
                                 }
 
                                 tvlData?.let { tvlData ->
-                                    item {
+                                    stickyHeader {
                                         TvlMenu(
                                             tvlData.chainSelect,
                                             tvlData.sortDescending,
@@ -142,26 +194,31 @@ class TvlFragment : BaseFragment() {
                                             item.tvl,
                                             when (tvlDiffType) {
                                                 TvlDiffType.Percent -> item.tvlChangePercent?.let {
-                                                    MarketDataValue.DiffNew(Value.Percent(item.tvlChangePercent))
+                                                    MarketDataValue.Diff(Value.Percent(item.tvlChangePercent))
                                                 }
+
                                                 TvlDiffType.Currency -> item.tvlChangeAmount?.let {
-                                                    MarketDataValue.DiffNew(Value.Currency(item.tvlChangeAmount))
+                                                    MarketDataValue.Diff(Value.Currency(item.tvlChangeAmount))
                                                 }
+
                                                 else -> null
                                             },
                                             item.rank
                                         ) { onCoinClick(item.coinUid) }
+                                        HsDivider()
                                     }
                                 }
                             }
                         }
+
+                        null -> {}
                     }
                 }
                 // chain selector dialog
                 when (val option = chainSelectorDialogState) {
                     is SelectorDialogState.Opened -> {
                         AlertGroup(
-                            title = R.string.MarketGlobalMetrics_ChainSelectorTitle,
+                            title = stringResource(R.string.MarketGlobalMetrics_ChainSelectorTitle),
                             select = option.select,
                             onSelect = {
                                 chartViewModel.onSelectChain(it)
@@ -170,71 +227,95 @@ class TvlFragment : BaseFragment() {
                             onDismiss = tvlViewModel::onChainSelectorDialogDismiss
                         )
                     }
+
+                    SelectorDialogState.Closed -> {}
                 }
             }
         }
     }
+}
 
-    @Composable
-    private fun TvlMenu(
-        chainSelect: Select<TvlModule.Chain>,
-        sortDescending: Boolean,
-        tvlDiffType: TvlDiffType?,
-        onClickChainSelector: () -> Unit,
-        onToggleSortType: () -> Unit,
-        onToggleTvlDiffType: () -> Unit
+@Composable
+private fun TvlMenu(
+    chainSelect: Select<TvlModule.Chain>,
+    sortDescending: Boolean,
+    tvlDiffType: TvlDiffType?,
+    onClickChainSelector: () -> Unit,
+    onToggleSortType: () -> Unit,
+    onToggleTvlDiffType: () -> Unit
+) {
+    HeaderSorting(
+        borderBottom = true,
+        borderTop = true,
+        backgroundColor = ComposeAppTheme.colors.lawrence
     ) {
-        Header(borderBottom = true) {
-            Box(modifier = Modifier.weight(1f)) {
-                SortMenu(chainSelect.selected.title) {
-                    onClickChainSelector()
-                }
-            }
-            ButtonSecondaryCircle(
-                modifier = Modifier.padding(end = 16.dp),
-                icon = if (sortDescending) R.drawable.ic_arrow_down_20 else R.drawable.ic_arrow_up_20,
-                onClick = { onToggleSortType() }
+        HSpacer(16.dp)
+        HSDropdownButton(
+            variant = ButtonVariant.Secondary,
+            onClick = onClickChainSelector,
+            title = chainSelect.selected.title.getString(),
+        )
+        HSpacer(8.dp)
+        HSButton(
+            variant = ButtonVariant.Secondary,
+            size = ButtonSize.Small,
+            title = stringResource(R.string.Market_TVL),
+            icon = painterResource(if (sortDescending) R.drawable.ic_arrow_down_20 else R.drawable.ic_arrow_up_20),
+            onClick = onToggleSortType
+        )
+        tvlDiffType?.let {
+            HSpacer(8.dp)
+            HSIconButton(
+                variant = ButtonVariant.Secondary,
+                size = ButtonSize.Small,
+                icon = painterResource(if (tvlDiffType == TvlDiffType.Percent) R.drawable.ic_percent_20 else R.drawable.ic_usd_20),
+                onClick = { onToggleTvlDiffType() }
             )
-            tvlDiffType?.let {
-                ButtonSecondaryCircle(
-                    modifier = Modifier.padding(end = 16.dp),
-                    icon = if (tvlDiffType == TvlDiffType.Percent) R.drawable.ic_percent_20 else R.drawable.ic_usd_20,
-                    onClick = { onToggleTvlDiffType() }
-                )
-            }
         }
+        HSpacer(width = 16.dp)
     }
+}
 
-    @Composable
-    private fun DefiMarket(
-        name: String,
-        chain: TranslatableString,
-        iconUrl: String,
-        iconPlaceholder: Int?,
-        tvl: CurrencyValue,
-        marketDataValue: MarketDataValue?,
-        label: String? = null,
-        onClick: (() -> Unit)? = null
-    ) {
-        MultilineClear(
-            onClick = onClick,
-            borderBottom = true
-        ) {
-            CoinImage(
-                iconUrl = iconUrl,
-                placeholder = iconPlaceholder,
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .size(24.dp)
+@Composable
+private fun DefiMarket(
+    name: String,
+    chain: TranslatableString,
+    iconUrl: String,
+    iconPlaceholder: Int?,
+    tvl: CurrencyValue,
+    marketDataValue: MarketDataValue?,
+    label: String? = null,
+    onClick: (() -> Unit)? = null
+) {
+    CellPrimary(
+        left = {
+            CellLeftImage(
+                type = ImageType.Rectangle,
+                size = 32,
+                painter = rememberAsyncImagePainter(
+                    model = iconUrl,
+                    error = iconPlaceholder?.let { alternativeUrl ->
+                        rememberAsyncImagePainter(
+                            model = alternativeUrl,
+                            error = painterResource(R.drawable.ic_platform_placeholder_24)
+                        )
+                    } ?: painterResource(R.drawable.ic_platform_placeholder_24)
+                ),
             )
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MarketCoinFirstRow(name, formatCurrencyValueAsShortened(tvl))
-                Spacer(modifier = Modifier.height(3.dp))
-                MarketCoinSecondRow(chain.getString(), marketDataValue, label)
-            }
-        }
-    }
-
+        },
+        middle = {
+            CellMiddleInfo(
+                title = name.hs,
+                subtitle = chain.getString().hs,
+                subtitleBadge = label?.hs,
+            )
+        },
+        right = {
+            CellRightInfo(
+                title = tvl.getFormattedShort().hs,
+                subtitle = marketDataValueComponent(marketDataValue)
+            )
+        },
+        onClick = onClick
+    )
 }

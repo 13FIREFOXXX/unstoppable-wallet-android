@@ -5,7 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import io.horizontalsystems.bankwallet.core.storage.AccountRecord
 
-@Entity(primaryKeys = ["coinId", "coinSettingsId", "accountId"],
+@Entity(primaryKeys = ["tokenQueryId", "accountId"],
         foreignKeys = [ForeignKey(
                 entity = AccountRecord::class,
                 parentColumns = ["id"],
@@ -17,8 +17,11 @@ import io.horizontalsystems.bankwallet.core.storage.AccountRecord
         indices = [Index("accountId", name = "index_EnabledWallet_accountId")])
 
 data class EnabledWallet(
-        val coinId: String,
-        val coinSettingsId: String,
+        val tokenQueryId: String,
         val accountId: String,
-        val walletOrder: Int? = null
+        val walletOrder: Int? = null,
+        val coinName: String? = null,
+        val coinCode: String? = null,
+        val coinDecimals: Int? = null,
+        val coinImage: String?
 )

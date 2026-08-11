@@ -1,110 +1,85 @@
 package io.horizontalsystems.bankwallet.modules.addtoken
 
 import io.horizontalsystems.bankwallet.core.IAccountManager
-import io.horizontalsystems.bankwallet.core.IAddTokenBlockchainService
 import io.horizontalsystems.bankwallet.core.ICoinManager
 import io.horizontalsystems.bankwallet.core.IWalletManager
-import io.horizontalsystems.bankwallet.entities.CustomToken
+import io.horizontalsystems.bankwallet.core.managers.MarketKitWrapper
+import io.horizontalsystems.bankwallet.core.order
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
 import io.horizontalsystems.bankwallet.entities.Wallet
-import io.horizontalsystems.marketkit.models.PlatformCoin
-import io.reactivex.Observable
-import io.reactivex.Single
-import io.reactivex.disposables.Disposable
-import io.reactivex.schedulers.Schedulers
-import io.reactivex.subjects.PublishSubject
-import java.util.*
+import io.horizontalsystems.marketkit.models.Blockchain
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.Token
+import io.horizontalsystems.marketkit.models.TokenType
 
 class AddTokenService(
     private val coinManager: ICoinManager,
-    private val blockchainServices: List<IAddTokenBlockchainService>,
     private val walletManager: IWalletManager,
-    private val accountManager: IAccountManager
+    private val accountManager: IAccountManager,
+    marketKit: MarketKitWrapper,
 ) {
-    private val stateSubject = PublishSubject.create<AddTokenModule.State>()
 
-    private var disposable: Disposable? = null
+    private val blockchainTypes = listOf(
+        BlockchainType.Ethereum,
+        BlockchainType.BinanceSmartChain,
+        BlockchainType.Tron,
+        BlockchainType.Ton,
+        BlockchainType.Polygon,
+        BlockchainType.Avalanche,
+        BlockchainType.Gnosis,
+        BlockchainType.Fantom,
+        BlockchainType.ArbitrumOne,
+        BlockchainType.Optimism,
+        BlockchainType.Base,
+        BlockchainType.ZkSync,
+        BlockchainType.Solana
+    )
 
-    val stateObservable: Observable<AddTokenModule.State> = stateSubject
+    val blockchains = marketKit
+        .blockchains(blockchainTypes.map { it.uid })
+        .sortedBy { it.type.order }
 
-    var state: AddTokenModule.State = AddTokenModule.State.Idle
-        private set(value) {
-            field = value
-            stateSubject.onNext(value)
-        }
+    val accountType = accountManager.activeAccount?.type
 
-    fun set(reference: String?) {
-        disposable?.dispose()
+    suspend fun tokenInfo(blockchain: Blockchain, reference: String): TokenInfo? {
+        if (reference.isEmpty()) return null
 
-        val referenceNonNull = if (reference.isNullOrEmpty()) {
-            state = AddTokenModule.State.Idle
-            return
-        } else {
-            reference
-        }
-
-        val validServices = blockchainServices.filter { it.isValid(referenceNonNull) }
-
-        if (validServices.isEmpty()) {
-            state = AddTokenModule.State.Failed(TokenError.InvalidReference)
-            return
-        }
-        val existingPlatformCoins = mutableListOf<PlatformCoin>()
-
-        validServices.forEach { service ->
-            val coinType = service.coinType(referenceNonNull)
-            coinManager.getPlatformCoin(coinType)?.let {
-                existingPlatformCoins.add(it)
+        val blockchainService = when (blockchain.type) {
+            BlockchainType.Tron -> {
+                AddTronTokenBlockchainService.getInstance(blockchain)
             }
+            BlockchainType.Ton -> {
+                AddTonTokenBlockchainService(blockchain)
+            }
+            BlockchainType.Solana -> {
+                AddSolanaTokenBlockchainService.getInstance(blockchain)
+            }
+            else -> AddEvmTokenBlockchainService.getInstance(blockchain)
         }
 
-        if (existingPlatformCoins.isNotEmpty()) {
-            state = AddTokenModule.State.AlreadyExists(existingPlatformCoins)
-            return
+        if (!blockchainService.isValid(reference)) throw TokenError.InvalidReference
+
+        val token = coinManager.getToken(blockchainService.tokenQuery(reference))
+        if (token != null && token.type !is TokenType.Unsupported) {
+            return TokenInfo(token, true)
         }
 
-        state = AddTokenModule.State.Loading
-
-        disposable = joinedCustomTokensSingle(validServices, reference)
-            .subscribeOn(Schedulers.io())
-            .subscribe({ customTokens ->
-                state = if (customTokens.isEmpty()) {
-                    AddTokenModule.State.Failed(TokenError.NotFound)
-                } else {
-                    AddTokenModule.State.Fetched(customTokens)
-                }
-            }, { error ->
-                state = AddTokenModule.State.Failed(error)
-            })
+        try {
+            val customToken = blockchainService.token(reference)
+            return TokenInfo(customToken, false)
+        } catch (e: Throwable) {
+            throw TokenError.NotFound
+        }
     }
 
-    fun save() {
-        val customTokens = (state as? AddTokenModule.State.Fetched)?.customTokens ?: return
-        coinManager.save(customTokens)
-
+    fun addToken(token: TokenInfo) {
         val account = accountManager.activeAccount ?: return
-        val wallets = customTokens.map { customToken -> Wallet(customToken.platformCoin, account) }
+        val wallet = Wallet(token.token, account)
+        walletManager.save(listOf(wallet))
 
-        walletManager.save(wallets)
-    }
-
-    fun onCleared() {
-        disposable?.dispose()
-    }
-
-    private fun joinedCustomTokensSingle(
-        services: List<IAddTokenBlockchainService>,
-        reference: String
-    ): Single<List<CustomToken>> {
-        val singles: List<Single<Optional<CustomToken>>> = services.map { service ->
-            service.customTokenAsync(reference)
-                .map { Optional.of(it) }
-                .onErrorReturn { Optional.empty<CustomToken>() }
-        }
-
-        return Single.zip(singles) { array ->
-            val customTokens = array.map { it as? Optional<CustomToken> }
-            customTokens.mapNotNull { it?.orElse(null) }
-        }
+        stat(page = StatPage.AddToken, event = StatEvent.AddToken(token.token))
     }
 
     sealed class TokenError : Exception() {
@@ -112,4 +87,8 @@ class AddTokenService(
         object NotFound : TokenError()
     }
 
+    data class TokenInfo(
+        val token: Token,
+        val inCoinList: Boolean,
+    )
 }

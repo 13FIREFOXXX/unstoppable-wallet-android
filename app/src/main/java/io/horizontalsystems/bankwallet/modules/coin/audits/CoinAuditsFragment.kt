@@ -1,178 +1,116 @@
 package io.horizontalsystems.bankwallet.modules.coin.audits
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.animation.Crossfade
+import android.os.Parcelable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.os.bundleOf
-import androidx.fragment.app.viewModels
-import androidx.navigation.fragment.findNavController
-import com.google.accompanist.swiperefresh.rememberSwipeRefreshState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.entities.ViewState
-import io.horizontalsystems.bankwallet.modules.coin.overview.Loading
-import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.HSSwipeRefresh
-import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.ui.compose.components.CellFooter
+import io.horizontalsystems.bankwallet.ui.compose.components.CellMultilineLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.HsDivider
+import io.horizontalsystems.bankwallet.ui.compose.components.HsImage
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.headline2_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_grey
 import io.horizontalsystems.bankwallet.ui.helpers.LinkHelper
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import kotlinx.parcelize.Parcelize
 
-class CoinAuditsFragment : BaseFragment() {
+class CoinAuditsFragment : BaseComposeFragment() {
 
-    private val viewModel by viewModels<CoinAuditsViewModel> {
-        CoinAuditsModule.Factory(requireArguments().getStringArrayList(ADDRESSES_KEY)!!)
-    }
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            val viewModel = viewModel<CoinAuditsViewModel>(
+                factory = CoinAuditsModule.Factory(input.audits)
             )
-            setContent {
-                ComposeAppTheme {
-                    CoinAuditsScreen(viewModel,
-                        onClickNavigation = {
-                            findNavController().popBackStack()
-                        },
-                        onClickReportUrl = {
-                            LinkHelper.openLinkInAppBrowser(requireContext(), it)
-                        }
-                    )
+            CoinAuditsScreen(
+                viewModel = viewModel,
+                onPressBack = {
+                    navController.popBackStack()
+                },
+                onClickReportUrl = {
+                    LinkHelper.openLinkInAppBrowser(requireContext(), it)
                 }
-            }
+            )
         }
     }
 
-    companion object {
-        private const val ADDRESSES_KEY = "addresses_key"
-
-        fun prepareParams(addresses: List<String>) = bundleOf(ADDRESSES_KEY to addresses)
-    }
+    @Parcelize
+    data class Input(val audits: List<CoinAuditsModule.AuditParcelable>) : Parcelable
 }
 
 @Composable
 private fun CoinAuditsScreen(
     viewModel: CoinAuditsViewModel,
-    onClickNavigation: () -> Unit,
+    onPressBack: () -> Unit,
     onClickReportUrl: (url: String) -> Unit
 ) {
-    val viewState by viewModel.viewStateLiveData.observeAsState()
-    val isRefreshing by viewModel.isRefreshingLiveData.observeAsState(false)
-    val viewItems by viewModel.viewItemsLiveData.observeAsState()
+    val uiState = viewModel.uiState
 
-    Column(modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)) {
-        AppBar(
-            title = TranslatableString.ResString(R.string.CoinPage_Audits),
-            navigationIcon = {
-                IconButton(onClick = onClickNavigation) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_back),
-                        contentDescription = "back button",
-                        tint = ComposeAppTheme.colors.jacob
-                    )
-                }
-            }
-        )
-        HSSwipeRefresh(
-            state = rememberSwipeRefreshState(isRefreshing),
-            onRefresh = viewModel::refresh
-        ) {
-            Crossfade(viewState) { viewState ->
-                when (viewState) {
-                    is ViewState.Loading -> {
-                        Loading()
+    HSScaffold(
+        title = stringResource(R.string.SendNft_Title),
+        onBack = onPressBack,
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                uiState.auditors.forEach { viewItem ->
+                    item {
+                        CoinAuditHeader(viewItem.name, viewItem.logoUrl)
                     }
-                    is ViewState.Error -> {
-                        ListErrorView(stringResource(R.string.SyncError), viewModel::onErrorClick)
-                    }
-                    ViewState.Success -> {
-                        if (viewItems?.isEmpty() == true) {
-                            ListEmptyView(
-                                text = stringResource(R.string.CoinPage_Audits_Empty),
-                                icon = R.drawable.ic_not_available
-                            )
-                        } else {
-                            LazyColumn {
-                                viewItems?.forEach { viewItem ->
-                                    item {
-                                        CoinAuditHeader(viewItem.name, viewItem.logoUrl)
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                    }
-                                    item {
-                                        CellMultilineLawrenceSection(viewItem.auditViewItems) { auditViewItem ->
-                                            CoinAudit(auditViewItem) { auditViewItem.reportUrl?.let { onClickReportUrl(it)} }
-                                        }
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                    }
-                                }
-                                item {
-                                    Spacer(modifier = Modifier.height(32.dp))
-                                    CellFooter(text = stringResource(id = R.string.CoinPage_Audits_PoweredBy))
+                    item {
+                        CellMultilineLawrenceSection(viewItem.auditViewItems) { auditViewItem ->
+                            CoinAudit(auditViewItem) {
+                                auditViewItem.reportUrl?.let {
+                                    onClickReportUrl(
+                                        it
+                                    )
                                 }
                             }
                         }
+                        VSpacer(24.dp)
                     }
                 }
             }
+
+            CellFooter(text = stringResource(id = R.string.CoinPage_Audits_PoweredBy))
         }
     }
 }
 
 @Composable
-private fun NoAudits() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = stringResource(R.string.CoinPage_Audits_Empty),
-            color = ComposeAppTheme.colors.grey,
-            style = ComposeAppTheme.typography.subhead2,
-        )
-    }
-}
-
-@Composable
 fun CoinAuditHeader(name: String, logoUrl: String) {
-    CellSingleLineClear(borderTop = true) {
-        CoinImage(
-            iconUrl = logoUrl,
+    HsDivider()
+    VSpacer(height = 14.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 16.dp)
+    ) {
+        HsImage(
+            url = logoUrl,
             modifier = Modifier
                 .padding(end = 16.dp)
-                .size(24.dp)
+                .size(32.dp)
         )
-        Text(
-            text = name,
-            style = ComposeAppTheme.typography.body,
-            color = ComposeAppTheme.colors.leah,
-        )
+        body_leah(text = name)
     }
+    VSpacer(height = 14.dp)
 }
 
 @Composable
@@ -180,30 +118,20 @@ fun CoinAudit(auditViewItem: CoinAuditsModule.AuditViewItem, onClick: () -> Unit
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
-            .clickable(onClick = onClick, enabled = auditViewItem.reportUrl != null),
+            .clickable(onClick = onClick, enabled = auditViewItem.reportUrl != null)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = auditViewItem.date ?: "",
-                style = ComposeAppTheme.typography.body,
-                color = ComposeAppTheme.colors.leah
-            )
-            Text(
+            headline2_leah(text = auditViewItem.date ?: "")
+            subhead2_grey(
                 text = auditViewItem.name,
-                style = ComposeAppTheme.typography.subhead2,
-                color = ComposeAppTheme.colors.grey,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        Text(
-            text = auditViewItem.issues.getString(),
-            style = ComposeAppTheme.typography.subhead2,
-            color = ComposeAppTheme.colors.grey
-        )
+        subhead2_grey(text = auditViewItem.issues.getString())
 
         if (auditViewItem.reportUrl != null) {
             Image(painterResource(id = R.drawable.ic_arrow_right), contentDescription = "")

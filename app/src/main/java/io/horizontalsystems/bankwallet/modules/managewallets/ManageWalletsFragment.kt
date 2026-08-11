@@ -1,133 +1,68 @@
 package io.horizontalsystems.bankwallet.modules.managewallets
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Divider
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.viewModels
 import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.slideFromBottom
+import io.horizontalsystems.bankwallet.core.slideFromBottomForResult
 import io.horizontalsystems.bankwallet.core.slideFromRight
-import io.horizontalsystems.bankwallet.modules.enablecoin.coinplatforms.CoinPlatformsViewModel
-import io.horizontalsystems.bankwallet.modules.enablecoin.coinsettings.CoinSettingsViewModel
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
 import io.horizontalsystems.bankwallet.modules.enablecoin.restoresettings.RestoreSettingsViewModel
-import io.horizontalsystems.bankwallet.modules.market.ImageSource
-import io.horizontalsystems.bankwallet.modules.restore.restoreblockchains.CoinViewItem
-import io.horizontalsystems.bankwallet.modules.restore.restoreblockchains.CoinViewItemState
+import io.horizontalsystems.bankwallet.modules.restoreaccount.restoreblockchains.CoinViewItem
+import io.horizontalsystems.bankwallet.modules.restoreconfig.BirthdayHeightConfig
+import io.horizontalsystems.bankwallet.modules.tokenselect.SelectChainTab
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
 import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.*
-import io.horizontalsystems.bankwallet.ui.extensions.BottomSheetSelectorMultipleDialog
-import io.horizontalsystems.bankwallet.ui.extensions.ZcashBirthdayHeightDialog
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.ui.compose.components.HsDivider
+import io.horizontalsystems.bankwallet.ui.compose.components.ListEmptyView
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
+import io.horizontalsystems.bankwallet.uiv3.components.bottom.BottomSearchBar
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellLeftImage
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellMiddleInfo
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellPrimary
+import io.horizontalsystems.bankwallet.uiv3.components.cell.CellRightControlsSwitcher
+import io.horizontalsystems.bankwallet.uiv3.components.cell.ImageType
+import io.horizontalsystems.bankwallet.uiv3.components.cell.hs
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabItem
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabsTop
+import io.horizontalsystems.bankwallet.uiv3.components.tabs.TabsTopType
+import io.horizontalsystems.marketkit.models.Token
 
-class ManageWalletsFragment : BaseFragment() {
+class ManageWalletsFragment : BaseComposeFragment() {
 
     private val vmFactory by lazy { ManageWalletsModule.Factory() }
     private val viewModel by viewModels<ManageWalletsViewModel> { vmFactory }
-    private val coinSettingsViewModel by viewModels<CoinSettingsViewModel> { vmFactory }
     private val restoreSettingsViewModel by viewModels<RestoreSettingsViewModel> { vmFactory }
-    private val coinPlatformsViewModel by viewModels<CoinPlatformsViewModel> { vmFactory }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
-            )
-            setContent {
-                ComposeAppTheme {
-                    ManageWalletsScreen(
-                        findNavController(),
-                        viewModel
-                    )
-                }
-            }
-        }
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        observe()
-    }
-
-    private fun observe() {
-        coinSettingsViewModel.openBottomSelectorLiveEvent.observe(viewLifecycleOwner) { config ->
-            hideKeyboard()
-            showBottomSelectorDialog(
-                config,
-                onSelect = { indexes -> coinSettingsViewModel.onSelect(indexes) },
-                onCancel = { coinSettingsViewModel.onCancelSelect() }
-            )
-        }
-
-        restoreSettingsViewModel.openBirthdayAlertSignal.observe(viewLifecycleOwner) {
-            val zcashBirhdayHeightDialog = ZcashBirthdayHeightDialog()
-            zcashBirhdayHeightDialog.onEnter = {
-                restoreSettingsViewModel.onEnter(it)
-            }
-            zcashBirhdayHeightDialog.onCancel = {
-                restoreSettingsViewModel.onCancelEnterBirthdayHeight()
-            }
-
-            zcashBirhdayHeightDialog.show(
-                requireActivity().supportFragmentManager,
-                "ZcashBirthdayHeightDialog"
-            )
-        }
-
-        coinPlatformsViewModel.openPlatformsSelectorEvent.observe(viewLifecycleOwner) { config ->
-            showBottomSelectorDialog(
-                config,
-                onSelect = { indexes -> coinPlatformsViewModel.onSelect(indexes) },
-                onCancel = { coinPlatformsViewModel.onCancelSelect() }
-            )
-        }
-    }
-
-    private fun showBottomSelectorDialog(
-        config: BottomSheetSelectorMultipleDialog.Config,
-        onSelect: (indexes: List<Int>) -> Unit,
-        onCancel: () -> Unit
-    ) {
-        hideKeyboard()
-        BottomSheetSelectorMultipleDialog.show(
-            fragmentManager = childFragmentManager,
-            title = config.title,
-            subtitle = config.subtitle,
-            icon = config.icon,
-            items = config.viewItems,
-            selected = config.selectedIndexes,
-            notifyUnchanged = true,
-            onItemSelected = { onSelect(it) },
-            onCancelled = { onCancel() },
-            warning = config.description
+    @Composable
+    override fun GetContent(navController: NavController) {
+        ManageWalletsScreen(
+            navController,
+            viewModel,
+            restoreSettingsViewModel
         )
     }
 
@@ -136,55 +71,144 @@ class ManageWalletsFragment : BaseFragment() {
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun ManageWalletsScreen(
-    findNavController: NavController,
-    viewModel: ManageWalletsViewModel
+    navController: NavController,
+    viewModel: ManageWalletsViewModel,
+    restoreSettingsViewModel: RestoreSettingsViewModel
 ) {
-    val coinItems by viewModel.viewItemsLiveData.observeAsState()
+    val uiState = viewModel.uiState
+    var searchQuery by remember { mutableStateOf(uiState.searchQuery) }
+    var isSearchActive by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.background(color = ComposeAppTheme.colors.tyler)
+    val lazyListState = rememberSaveable(
+        uiState.items.size,
+        saver = LazyListState.Saver
     ) {
-        SearchBar(
-            title = stringResource(R.string.ManageCoins_title),
-            searchHintText = stringResource(R.string.ManageCoins_Search),
-            navController = findNavController,
-            menuItems = listOf(
+        LazyListState()
+    }
+
+    LaunchedEffect(lazyListState.isScrollInProgress) {
+        if (lazyListState.isScrollInProgress) {
+            if (isSearchActive) {
+                isSearchActive = false
+            }
+        }
+    }
+
+    restoreSettingsViewModel.openBirthdayHeightConfig?.let { token ->
+        restoreSettingsViewModel.birthdayHeightConfigOpened()
+
+        navController.slideFromBottomForResult<BirthdayHeightConfig.Result>(
+            resId = R.id.zcashConfigure,
+            input = token
+        ) {
+            if (it.config != null) {
+                restoreSettingsViewModel.onEnter(it.config)
+            } else {
+                restoreSettingsViewModel.onCancelEnterBirthdayHeight()
+            }
+        }
+
+        stat(page = StatPage.CoinManager, event = StatEvent.Open(StatPage.BirthdayInput))
+    }
+
+    HSScaffold(
+        title = stringResource(id = R.string.ManageCoins_title),
+        onBack = { navController.popBackStack() },
+        menuItems = if (viewModel.addTokenEnabled) {
+            listOf(
                 MenuItem(
                     title = TranslatableString.ResString(R.string.ManageCoins_AddToken),
-                    icon = R.drawable.ic_add_yellow,
+                    icon = R.drawable.ic_add_24,
                     onClick = {
-                        findNavController.slideFromRight(R.id.manageWalletsFragment_to_addToken)
-                    }
-                )
-            ),
-            onSearchTextChanged = { text ->
-                viewModel.updateFilter(text)
-            }
-        )
+                        navController.slideFromRight(R.id.addTokenFragment)
 
-        coinItems?.let {
-            if (it.isEmpty()) {
-                ListEmptyView(
-                    text = stringResource(R.string.ManageCoins_NoResults),
-                    icon = R.drawable.ic_not_found
-                )
-            } else {
-                LazyColumn {
-                    item {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Divider(
-                            thickness = 1.dp,
-                            color = ComposeAppTheme.colors.steel10,
+                        stat(
+                            page = StatPage.CoinManager,
+                            event = StatEvent.Open(StatPage.AddToken)
                         )
                     }
-                    items(it) { viewItem ->
-                        CoinCell(
-                            viewItem = viewItem,
-                            onItemClick = { onItemClick(viewItem, viewModel) },
-                            onSettingClick = { viewModel.onClickSettings(viewItem.uid) },
-                        )
+                ))
+        } else {
+            listOf()
+        },
+    ) {
+        Column {
+            val tabItems: List<TabItem<SelectChainTab>> = uiState.tabs.map { chainTab ->
+                TabItem(
+                    title = chainTab.title,
+                    selected = chainTab == uiState.selectedTab,
+                    item = chainTab,
+                )
+            }
+            if (tabItems.isNotEmpty()) {
+                TabsTop(TabsTopType.Scrolled, tabItems) {
+                    viewModel.onTabSelected(it)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ComposeAppTheme.colors.lawrence)
+            ) {
+                if (uiState.items.isEmpty()) {
+                    ListEmptyView(
+                        text = stringResource(R.string.Search_NotFounded),
+                        icon = R.drawable.warning_filled_24
+                    )
+                } else {
+                    LazyColumn(
+                        state = lazyListState
+                    ) {
+                        items(uiState.items) { viewItem ->
+                            CoinCell(
+                                viewItem = viewItem,
+                                onItemClick = {
+                                    if (viewItem.enabled) {
+                                        viewModel.disable(viewItem.item)
+
+                                        stat(
+                                            page = StatPage.CoinManager,
+                                            event = StatEvent.DisableToken(viewItem.item)
+                                        )
+                                    } else {
+                                        viewModel.enable(viewItem.item)
+
+                                        stat(
+                                            page = StatPage.CoinManager,
+                                            event = StatEvent.EnableToken(viewItem.item)
+                                        )
+                                    }
+                                },
+                                onInfoClick = {
+                                    navController.slideFromBottom(
+                                        R.id.configuredTokenInfo,
+                                        viewItem.item
+                                    )
+
+                                    stat(
+                                        page = StatPage.CoinManager,
+                                        event = StatEvent.OpenTokenInfo(viewItem.item)
+                                    )
+                                }
+                            )
+                            HsDivider()
+                        }
+                        item {
+                            VSpacer(72.dp)
+                        }
                     }
                 }
+                BottomSearchBar(
+                    searchQuery = searchQuery,
+                    isSearchActive = isSearchActive,
+                    onActiveChange = { active ->
+                        isSearchActive = active
+                    },
+                    onSearchQueryChange = { query ->
+                        viewModel.updateFilter(query)
+                        searchQuery = query
+                    }
+                )
             }
         }
     }
@@ -192,114 +216,32 @@ private fun ManageWalletsScreen(
 
 @Composable
 private fun CoinCell(
-    viewItem: CoinViewItem,
+    viewItem: CoinViewItem<Token>,
     onItemClick: () -> Unit,
-    onSettingClick: () -> Unit,
+    onInfoClick: () -> Unit
 ) {
-    CellMultilineClear(
-        borderBottom = true,
-        onClick = onItemClick
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-        ) {
-            Image(
+    CellPrimary(
+        left = {
+            CellLeftImage(
                 painter = viewItem.imageSource.painter(),
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .size(24.dp)
+                type = ImageType.Ellipse,
+                size = 32
             )
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = viewItem.title,
-                        color = ComposeAppTheme.colors.leah,
-                        style = ComposeAppTheme.typography.body,
-                        maxLines = 1,
-                    )
-                    viewItem.label?.let { labelText ->
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(ComposeAppTheme.colors.jeremy)
-                        ) {
-                            Text(
-                                modifier = Modifier.padding(
-                                    start = 4.dp,
-                                    end = 4.dp,
-                                    bottom = 1.dp
-                                ),
-                                text = labelText,
-                                color = ComposeAppTheme.colors.bran,
-                                style = ComposeAppTheme.typography.microSB,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = viewItem.subtitle,
-                    color = ComposeAppTheme.colors.grey,
-                    style = ComposeAppTheme.typography.subhead2,
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 1.dp)
-                )
-            }
-            if (viewItem.state is CoinViewItemState.ToggleVisible) {
-                Spacer(Modifier.width(12.dp))
-                if (viewItem.state.hasSettings) {
-                    IconButton(
-                        onClick = onSettingClick
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_edit_20),
-                            contentDescription = null,
-                            tint = ComposeAppTheme.colors.grey
-                        )
-                    }
-                }
-                HsSwitch(
-                    checked = viewItem.state.enabled,
-                    onCheckedChange = { onItemClick.invoke() },
-                )
-            }
-        }
-    }
-}
-
-private fun onItemClick(viewItem: CoinViewItem, viewModel: ManageWalletsViewModel) {
-    if (viewItem.state is CoinViewItemState.ToggleVisible) {
-        if (viewItem.state.enabled) {
-            viewModel.disable(viewItem.uid)
-        } else {
-            viewModel.enable(viewItem.uid)
-        }
-    }
-}
-
-@Preview
-@Composable
-fun PreviewCoinCell() {
-    val viewItem = CoinViewItem(
-        "arbitrum",
-        ImageSource.Local(R.drawable.logo_arbitrum_24),
-        "Arbitrum",
-        "ARB",
-        CoinViewItemState.ToggleVisible(true, true),
-        "Arbitrum"
+        },
+        middle = {
+            CellMiddleInfo(
+                title = viewItem.title.hs,
+                badge = viewItem.label?.hs,
+                subtitle = viewItem.subtitle.hs,
+            )
+        },
+        right = {
+            CellRightControlsSwitcher(
+                checked = viewItem.enabled,
+                onInfoClick = if (viewItem.hasInfo) onInfoClick else null,
+                onCheckedChange = { onItemClick.invoke() }
+            )
+        },
+        onClick = onItemClick
     )
-    ComposeAppTheme {
-        CoinCell(
-            viewItem,
-            {},
-            {},
-        )
-    }
 }

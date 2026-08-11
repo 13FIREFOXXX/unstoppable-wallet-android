@@ -1,115 +1,107 @@
 package io.horizontalsystems.bankwallet.modules.settings.about
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import androidx.navigation.fragment.findNavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.core.managers.RateAppManager
-import io.horizontalsystems.bankwallet.core.providers.Translator
-import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.composablePage
+import io.horizontalsystems.bankwallet.core.composablePopup
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.modules.releasenotes.ReleaseNotesScreen
+import io.horizontalsystems.bankwallet.modules.settings.appstatus.AppStatusScreen
 import io.horizontalsystems.bankwallet.modules.settings.main.HsSettingCell
-import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
-import io.horizontalsystems.bankwallet.ui.compose.components.AppBar
-import io.horizontalsystems.bankwallet.ui.compose.components.CellSingleLineLawrenceSection
+import io.horizontalsystems.bankwallet.modules.settings.terms.TermsScreen
+import io.horizontalsystems.bankwallet.ui.compose.components.CellUniversalLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
 import io.horizontalsystems.bankwallet.ui.helpers.LinkHelper
-import io.horizontalsystems.bankwallet.ui.helpers.TextHelper
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 
-class AboutFragment : BaseFragment() {
+class AboutFragment : BaseComposeFragment() {
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        return ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
+    @Composable
+    override fun GetContent(navController: NavController) {
+        AboutNavHost(navController)
+    }
+
+}
+
+private const val AboutPage = "about"
+private const val ReleaseNotesPage = "release_notes"
+private const val AppStatusPage = "app_status"
+private const val TermsPage = "terms"
+
+@Composable
+private fun AboutNavHost(fragmentNavController: NavController) {
+    val navController = rememberNavController()
+    NavHost(
+        navController = navController,
+        startDestination = AboutPage,
+    ) {
+        composable(AboutPage) {
+            AboutScreen(
+                navController,
+                { fragmentNavController.popBackStack() }
             )
-            setContent {
-                ComposeAppTheme {
-                    AboutScreen(findNavController())
-                }
-            }
         }
+        composablePage(ReleaseNotesPage) {
+            ReleaseNotesScreen(false, { navController.popBackStack() })
+        }
+        composablePage(AppStatusPage) { AppStatusScreen(navController) }
+        composablePopup(TermsPage) { TermsScreen(navController) }
     }
 }
 
 @Composable
-private fun AboutScreen(navController: NavController) {
-    Surface(color = ComposeAppTheme.colors.tyler) {
-        Column {
-            AppBar(
-                TranslatableString.ResString(R.string.SettingsAboutApp_Title),
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_back),
-                            tint = ComposeAppTheme.colors.jacob,
-                            contentDescription = null,
-                        )
-                    }
-                }
-            )
-
-            AboutContent(navController)
-        }
-    }
-}
-
-@Composable
-fun AboutContent(
+private fun AboutScreen(
     navController: NavController,
+    onBackPress: () -> Unit,
     aboutViewModel: AboutViewModel = viewModel(factory = AboutModule.Factory()),
 ) {
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        AboutHeader(aboutViewModel.appVersion)
-        SettingSections(aboutViewModel, navController)
+    HSScaffold(
+        title = stringResource(R.string.SettingsAboutApp_Title),
+        onBack = onBackPress,
+    ) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            VSpacer(12.dp)
+            SettingSections(aboutViewModel, navController)
+            VSpacer(36.dp)
+        }
     }
 }
 
 @Composable
-private fun SettingSections(viewModel: AboutViewModel, navController: NavController) {
+private fun SettingSections(
+    viewModel: AboutViewModel,
+    navController: NavController
+) {
 
     val context = LocalContext.current
 
-    val termsShowAlert by viewModel.termsShowAlertLiveData.observeAsState(false)
-
-    CellSingleLineLawrenceSection(
+    CellUniversalLawrenceSection(
         listOf {
             HsSettingCell(
-                R.string.SettingsAboutApp_WhatsNew,
-                R.drawable.ic_info_20,
+                title = R.string.SettingsAboutApp_AppVersion,
+                icon = R.drawable.ic_info_20,
+                value = viewModel.appVersion,
                 onClick = {
-                    navController.slideFromRight(R.id.aboutAppFragment_to_releaseNotesFragment)
+                    navController.navigate(ReleaseNotesPage)
+
+                    stat(page = StatPage.AboutApp, event = StatEvent.Open(StatPage.WhatsNew))
                 }
             )
         }
@@ -117,22 +109,26 @@ private fun SettingSections(viewModel: AboutViewModel, navController: NavControl
 
     Spacer(Modifier.height(32.dp))
 
-    CellSingleLineLawrenceSection(
+    CellUniversalLawrenceSection(
         listOf({
             HsSettingCell(
                 R.string.Settings_AppStatus,
                 R.drawable.ic_app_status,
                 onClick = {
-                    navController.slideFromRight(R.id.aboutAppFragment_to_appStatusFragment)
+                    navController.navigate(AppStatusPage)
+
+                    stat(page = StatPage.AboutApp, event = StatEvent.Open(StatPage.AppStatus))
                 }
             )
         }, {
             HsSettingCell(
                 R.string.Settings_Terms,
                 R.drawable.ic_terms_20,
-                showAlert = termsShowAlert,
+                showAlert = viewModel.termsShowAlert,
                 onClick = {
-                    navController.slideFromRight(R.id.aboutAppFragment_to_termsFragment)
+                    navController.navigate(TermsPage)
+
+                    stat(page = StatPage.AboutApp, event = StatEvent.Open(StatPage.Terms))
                 }
             )
         })
@@ -140,144 +136,29 @@ private fun SettingSections(viewModel: AboutViewModel, navController: NavControl
 
     Spacer(Modifier.height(32.dp))
 
-    CellSingleLineLawrenceSection(
+    CellUniversalLawrenceSection(
         listOf({
             HsSettingCell(
                 R.string.SettingsAboutApp_Github,
                 R.drawable.ic_github_20,
-                onClick = { LinkHelper.openLinkInAppBrowser(context, viewModel.githubLink) }
+                onClick = {
+                    LinkHelper.openLinkInAppBrowser(context, viewModel.githubLink)
+
+                    stat(page = StatPage.AboutApp, event = StatEvent.Open(StatPage.ExternalGithub))
+                }
             )
         }, {
             HsSettingCell(
                 R.string.SettingsAboutApp_Site,
                 R.drawable.ic_globe,
-                onClick = { LinkHelper.openLinkInAppBrowser(context, viewModel.appWebPageLink) }
+                onClick = {
+                    LinkHelper.openLinkInAppBrowser(context, viewModel.appWebPageLink)
+
+                    stat(page = StatPage.AboutApp, event = StatEvent.Open(StatPage.ExternalWebsite))
+                }
             )
         })
     )
 
-    Spacer(Modifier.height(32.dp))
-
-    CellSingleLineLawrenceSection(
-        listOf({
-            HsSettingCell(
-                R.string.Settings_RateUs,
-                R.drawable.ic_star_20,
-                onClick = { RateAppManager.openPlayMarket(context) }
-            )
-        }, {
-            HsSettingCell(
-                R.string.Settings_ShareThisWallet,
-                R.drawable.ic_share_20,
-                onClick = { shareAppLink(viewModel.appWebPageLink, context) }
-            )
-        })
-    )
-
-    Spacer(Modifier.height(32.dp))
-
-    CellSingleLineLawrenceSection(
-        listOf {
-            HsSettingCell(
-                R.string.SettingsContact_Title,
-                R.drawable.ic_email,
-                onClick = { sendEmail(viewModel.reportEmail, context) }
-            )
-        }
-    )
-
-    Spacer(Modifier.height(92.dp))
-}
-
-@Composable
-fun AboutHeader(appVersion: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 26.dp, top = 24.dp, end = 16.dp, bottom = 32.dp)
-    ) {
-        Image(
-            modifier = Modifier.size(72.dp),
-            painter = painterResource(id = R.drawable.ic_app_logo_72),
-            contentDescription = null,
-        )
-        Column(
-            Modifier.height(72.dp).padding(start = 16.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = stringResource(R.string.App_Name),
-                style = ComposeAppTheme.typography.headline1,
-                color = ComposeAppTheme.colors.leah,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.Settings_InfoTitleWithVersion, appVersion),
-                style = ComposeAppTheme.typography.subhead2,
-                color = ComposeAppTheme.colors.grey,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-private fun shareAppLink(appLink: String, context: Context) {
-    val shareMessage = Translator.getString(R.string.SettingsShare_Text) + "\n" + appLink + "\n"
-    val shareIntent = Intent(Intent.ACTION_SEND)
-    shareIntent.type = "text/plain"
-    shareIntent.putExtra(Intent.EXTRA_TEXT, shareMessage)
-    context.startActivity(
-        Intent.createChooser(
-            shareIntent,
-            Translator.getString(R.string.SettingsShare_Title)
-        )
-    )
-}
-
-private fun sendEmail(recipient: String, context: Context) {
-    val intent = Intent(Intent.ACTION_SENDTO).apply {
-        data = Uri.parse("mailto:")
-        putExtra(Intent.EXTRA_EMAIL, arrayOf(recipient))
-    }
-
-    try {
-        context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
-        TextHelper.copyText(recipient)
-
-//        activity?.let {
-//            HudHelper.showSuccessMessage(
-//                it.findViewById(android.R.id.content),
-//                R.string.Hud_Text_EmailAddressCopied
-//            )
-//        }
-    }
-}
-
-@Preview
-@Composable
-private fun previewAboutScreen() {
-    ComposeAppTheme {
-        Column{
-            AboutHeader("0.24")
-            Spacer(Modifier.height(32.dp))
-            CellSingleLineLawrenceSection(
-                listOf({
-                    HsSettingCell(
-                        R.string.Settings_RateUs,
-                        R.drawable.ic_star_20,
-                        showAlert = true,
-                        onClick = {  }
-                    )
-                }, {
-                    HsSettingCell(
-                        R.string.Settings_ShareThisWallet,
-                        R.drawable.ic_share_20,
-                        onClick = {  }
-                    )
-                })
-            )
-        }
-    }
+    VSpacer(32.dp)
 }

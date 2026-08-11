@@ -2,177 +2,399 @@ package io.horizontalsystems.bankwallet.modules.main
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.core.os.bundleOf
-import androidx.core.view.isVisible
-import androidx.fragment.app.viewModels
-import androidx.lifecycle.Observer
-import androidx.viewpager2.widget.ViewPager2
-import com.google.android.material.bottomnavigation.BottomNavigationItemView
-import com.google.android.material.bottomnavigation.BottomNavigationMenuView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.BadgedBox
+import androidx.compose.material.Icon
+import androidx.compose.material.Scaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
 import io.horizontalsystems.bankwallet.core.managers.RateAppManager
 import io.horizontalsystems.bankwallet.core.slideFromBottom
-import io.horizontalsystems.bankwallet.databinding.FragmentMainBinding
-import io.horizontalsystems.bankwallet.entities.Account
-import io.horizontalsystems.bankwallet.modules.rateapp.RateAppDialogFragment
+import io.horizontalsystems.bankwallet.core.slideFromRight
+import io.horizontalsystems.bankwallet.core.stats.StatEntity
+import io.horizontalsystems.bankwallet.core.stats.StatEvent
+import io.horizontalsystems.bankwallet.core.stats.StatPage
+import io.horizontalsystems.bankwallet.core.stats.stat
+import io.horizontalsystems.bankwallet.core.stats.statTab
+import io.horizontalsystems.bankwallet.modules.balance.ui.BalanceScreen
+import io.horizontalsystems.bankwallet.modules.main.MainModule.MainNavigation
+import io.horizontalsystems.bankwallet.modules.manageaccount.dialogs.BackupRequiredDialog
+import io.horizontalsystems.bankwallet.modules.market.MarketScreen
+import io.horizontalsystems.bankwallet.modules.rateapp.RateApp
 import io.horizontalsystems.bankwallet.modules.releasenotes.ReleaseNotesFragment
-import io.horizontalsystems.bankwallet.modules.rooteddevice.RootedDeviceActivity
-import io.horizontalsystems.bankwallet.ui.extensions.BottomSheetWalletSelectDialog
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.modules.rooteddevice.RootedDeviceModule
+import io.horizontalsystems.bankwallet.modules.rooteddevice.RootedDeviceScreen
+import io.horizontalsystems.bankwallet.modules.rooteddevice.RootedDeviceViewModel
+import io.horizontalsystems.bankwallet.modules.sendtokenselect.SendTokenSelectFragment
+import io.horizontalsystems.bankwallet.modules.settings.main.SettingsScreen
+import io.horizontalsystems.bankwallet.modules.tor.TorStatusView
+import io.horizontalsystems.bankwallet.modules.transactions.TransactionsModule
+import io.horizontalsystems.bankwallet.modules.transactions.TransactionsScreen
+import io.horizontalsystems.bankwallet.modules.transactions.TransactionsViewModel
+import io.horizontalsystems.bankwallet.modules.walletconnect.WCAccountTypeNotSupportedDialog
+import io.horizontalsystems.bankwallet.modules.walletconnect.WCManager.SupportState
+import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.ui.compose.components.BadgeText
+import io.horizontalsystems.bankwallet.ui.compose.components.HsBottomNavigation
+import io.horizontalsystems.bankwallet.ui.compose.components.HsBottomNavigationItem
+import io.horizontalsystems.bankwallet.ui.extensions.WalletSwitchBottomSheet
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-class MainFragment : BaseFragment(), RateAppDialogFragment.Listener {
+class MainFragment : BaseComposeFragment() {
+    private val mainActivityViewModel by activityViewModels<MainActivityViewModel>()
 
-    private val viewModel by viewModels<MainViewModel> { MainModule.Factory() }
-    private var bottomBadgeView: View? = null
+    @Composable
+    override fun GetContent(navController: NavController) {
+        val backStackEntry = navController.safeGetBackStackEntry(R.id.mainFragment)
 
-    private var _binding: FragmentMainBinding? = null
-    private val binding get() = _binding!!
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentMainBinding.inflate(inflater, container, false)
-        val view = binding.root
-        return view
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        bottomBadgeView = null
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        val mainViewPagerAdapter = MainViewPagerAdapter(this)
-
-        binding.viewPager.offscreenPageLimit = 1
-        binding.viewPager.adapter = mainViewPagerAdapter
-        binding.viewPager.isUserInputEnabled = false
-
-        binding.viewPager.setCurrentItem(viewModel.initialTab.ordinal, false)
-        binding.bottomNavigation.menu.getItem(viewModel.initialTab.ordinal).isChecked = true
-
-        binding.viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                viewModel.onTabSelect(position)
-            }
-        })
-
-        binding.bottomNavigation.setOnNavigationItemSelectedListener {
-            when (it.itemId) {
-                R.id.navigation_market -> binding.viewPager.setCurrentItem(0, false)
-                R.id.navigation_balance -> binding.viewPager.setCurrentItem(1, false)
-                R.id.navigation_transactions -> binding.viewPager.setCurrentItem(2, false)
-                R.id.navigation_settings -> binding.viewPager.setCurrentItem(3, false)
-            }
-            true
+        backStackEntry?.let {
+            val viewModel =
+                ViewModelProvider(backStackEntry.viewModelStore, TransactionsModule.Factory())
+                    .get(TransactionsViewModel::class.java)
+            MainScreenWithRootedDeviceCheck(
+                transactionsViewModel = viewModel,
+                navController = navController,
+                mainActivityViewModel = mainActivityViewModel
+            )
+        } ?: run {
+            // Back stack entry doesn't exist, restart activity
+            val intent = Intent(context, MainActivity::class.java)
+            requireActivity().startActivity(intent)
         }
+    }
 
-        binding.bottomNavigation.findViewById<View>(R.id.navigation_balance)
-            ?.setOnLongClickListener {
-                viewModel.onLongPressBalanceTab()
-                true
-            }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-        viewModel.openWalletSwitcherLiveEvent.observe(
-            viewLifecycleOwner,
-            { (wallets, selectedWallet) ->
-                openWalletSwitchDialog(wallets, selectedWallet) {
-                    viewModel.onSelect(it)
+        requireActivity().onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    requireActivity().moveTaskToBack(true)
                 }
             })
+    }
 
-        viewModel.showRootedDeviceWarningLiveEvent.observe(viewLifecycleOwner, {
-            startActivity(Intent(activity, RootedDeviceActivity::class.java))
-        })
+}
 
-        viewModel.showRateAppLiveEvent.observe(viewLifecycleOwner, Observer {
-            activity?.let {
-                RateAppDialogFragment.show(it, this)
-            }
-        })
+@Composable
+private fun MainScreenWithRootedDeviceCheck(
+    transactionsViewModel: TransactionsViewModel,
+    navController: NavController,
+    rootedDeviceViewModel: RootedDeviceViewModel = viewModel(factory = RootedDeviceModule.Factory()),
+    mainActivityViewModel: MainActivityViewModel
+) {
+    if (rootedDeviceViewModel.showRootedDeviceWarning) {
+        RootedDeviceScreen { rootedDeviceViewModel.ignoreRootedDeviceWarning() }
+    } else {
+        MainScreen(mainActivityViewModel, transactionsViewModel, navController)
+    }
+}
 
-        viewModel.showWhatsNewLiveEvent.observe(viewLifecycleOwner, {
-            findNavController().slideFromBottom(
-                R.id.mainFragment_to_releaseNotesFragment,
-                bundleOf(ReleaseNotesFragment.showAsClosablePopupKey to true)
-            )
-        })
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScreen(
+    mainActivityViewModel: MainActivityViewModel,
+    transactionsViewModel: TransactionsViewModel,
+    fragmentNavController: NavController,
+    viewModel: MainViewModel = viewModel(factory = MainModule.Factory())
+) {
+    val activityIntent by mainActivityViewModel.intentLiveData.observeAsState()
+    LaunchedEffect(activityIntent) {
+        activityIntent?.data?.let {
+            mainActivityViewModel.intentHandled()
+            viewModel.handleDeepLink(it)
+        }
+    }
 
-        viewModel.openPlayMarketLiveEvent.observe(viewLifecycleOwner, Observer {
-            openAppInPlayMarket()
-        })
+    val uiState = viewModel.uiState
+    val selectedPage = uiState.selectedTabIndex
+    val pagerState = rememberPagerState(initialPage = selectedPage) { uiState.mainNavItems.size }
 
-        viewModel.hideContentLiveData.observe(viewLifecycleOwner, Observer { hide ->
-            binding.screenSecureDim.isVisible = hide
-        })
+    val coroutineScope = rememberCoroutineScope()
 
-        viewModel.setBadgeVisibleLiveData.observe(viewLifecycleOwner, Observer { visible ->
-            val bottomMenu = binding.bottomNavigation.getChildAt(0) as? BottomNavigationMenuView
-            val settingsNavigationViewItem = bottomMenu?.getChildAt(3) as? BottomNavigationItemView
+    val modalBottomSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var isBottomSheetVisible by remember { mutableStateOf(false) }
 
-            if (visible) {
-                if (bottomBadgeView?.parent == null) {
-                    settingsNavigationViewItem?.addView(getBottomBadge())
+    Scaffold(
+        backgroundColor = ComposeAppTheme.colors.tyler,
+        bottomBar = {
+            Column {
+                if (uiState.torEnabled) {
+                    TorStatusView()
                 }
-            } else {
-                settingsNavigationViewItem?.removeView(bottomBadgeView)
+                HsBottomNavigation(
+                    backgroundColor = ComposeAppTheme.colors.blade,
+                    elevation = 0.dp
+                ) {
+                    uiState.mainNavItems.forEach { item ->
+                        HsBottomNavigationItem(
+                            icon = {
+                                BadgedIcon(item.badge) {
+                                    Icon(
+                                        painter = painterResource(item.mainNavItem.iconRes),
+                                        contentDescription = stringResource(item.mainNavItem.titleRes)
+                                    )
+                                }
+                            },
+                            selected = item.selected,
+                            enabled = item.enabled,
+                            selectedContentColor = ComposeAppTheme.colors.jacob,
+                            unselectedContentColor = if (item.enabled) ComposeAppTheme.colors.grey else ComposeAppTheme.colors.andy,
+                            onClick = {
+                                viewModel.onSelect(item.mainNavItem)
+
+                                stat(
+                                    page = StatPage.Main,
+                                    event = StatEvent.SwitchTab(item.mainNavItem.statTab)
+                                )
+                            },
+                            onLongClick = {
+                                if (item.mainNavItem == MainNavigation.Balance) {
+                                    coroutineScope.launch {
+                                        modalBottomSheetState.show()
+                                        isBottomSheetVisible = true
+
+                                        stat(
+                                            page = StatPage.Main,
+                                            event = StatEvent.Open(StatPage.SwitchWallet)
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
             }
-        })
-
-        viewModel.transactionTabEnabledLiveData.observe(viewLifecycleOwner, { enabled ->
-            binding.bottomNavigation.menu.getItem(2).isEnabled = enabled
-        })
-
-    }
-
-    private fun openWalletSwitchDialog(
-        items: List<Account>,
-        selectedItem: Account?,
-        onSelectListener: (account: Account) -> Unit
+        }
     ) {
-        val dialog = BottomSheetWalletSelectDialog()
-        dialog.items = items
-        dialog.selectedItem = selectedItem
-        dialog.onSelectListener = { onSelectListener(it) }
+        BackHandler(enabled = modalBottomSheetState.isVisible) {
+            coroutineScope.launch {
+                modalBottomSheetState.hide()
+                isBottomSheetVisible = false
+            }
+        }
+        Column(modifier = Modifier.padding(it)) {
+            LaunchedEffect(key1 = selectedPage, block = {
+                pagerState.scrollToPage(selectedPage)
+            })
 
-        dialog.show(childFragmentManager, "selector_dialog")
+            HorizontalPager(
+                modifier = Modifier.weight(1f),
+                state = pagerState,
+                userScrollEnabled = false,
+                verticalAlignment = Alignment.Top
+            ) { page ->
+                when (uiState.mainNavItems[page].mainNavItem) {
+                    MainNavigation.Market -> MarketScreen(fragmentNavController)
+                    MainNavigation.Balance -> BalanceScreen(fragmentNavController)
+                    MainNavigation.Transactions -> TransactionsScreen(
+                        fragmentNavController,
+                        transactionsViewModel
+                    )
+
+                    MainNavigation.Settings -> SettingsScreen(fragmentNavController)
+                }
+            }
+        }
+    }
+    if (isBottomSheetVisible) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                isBottomSheetVisible = false
+            },
+            sheetState = modalBottomSheetState,
+            containerColor = ComposeAppTheme.colors.transparent
+        ) {
+            WalletSwitchBottomSheet(
+                wallets = viewModel.wallets,
+                watchingAddresses = viewModel.watchWallets,
+                selectedAccount = uiState.activeWallet,
+                onSelectListener = {
+                    coroutineScope.launch {
+                        modalBottomSheetState.hide()
+                        isBottomSheetVisible = false
+                        viewModel.onSelect(it)
+
+                        stat(
+                            page = StatPage.SwitchWallet,
+                            event = StatEvent.Select(StatEntity.Wallet)
+                        )
+                    }
+                },
+                onCancelClick = {
+                    coroutineScope.launch {
+                        modalBottomSheetState.hide()
+                        isBottomSheetVisible = false
+                    }
+                }
+            )
+        }
     }
 
-    override fun onResume() {
-        super.onResume()
+    if (uiState.showWhatsNew) {
+        LaunchedEffect(Unit) {
+            fragmentNavController.slideFromBottom(
+                R.id.releaseNotesFragment,
+                ReleaseNotesFragment.Input(true)
+            )
+            viewModel.whatsNewShown()
+        }
+    }
+
+    if (uiState.showDonationPage) {
+        LaunchedEffect(Unit) {
+            fragmentNavController.slideFromBottom(R.id.whyDonateFragment)
+            viewModel.donationShown()
+        }
+    }
+
+    if (uiState.showRateAppDialog) {
+        val context = LocalContext.current
+        RateApp(
+            onRateClick = {
+                RateAppManager.openPlayMarket(context)
+                viewModel.closeRateDialog()
+            },
+            onCancelClick = { viewModel.closeRateDialog() }
+        )
+    }
+
+    if (uiState.wcSupportState != null) {
+        when (val wcSupportState = uiState.wcSupportState) {
+            SupportState.NotSupportedDueToNoActiveAccount -> {
+                fragmentNavController.slideFromBottom(R.id.wcErrorNoAccountFragment)
+            }
+
+            is SupportState.NotSupportedDueToNonBackedUpAccount -> {
+                val text = stringResource(R.string.WalletConnect_Error_NeedBackup)
+                fragmentNavController.slideFromBottom(
+                    R.id.backupRequiredDialog,
+                    BackupRequiredDialog.Input(wcSupportState.account, text)
+                )
+
+                stat(page = StatPage.Main, event = StatEvent.Open(StatPage.BackupRequired))
+            }
+
+            is SupportState.NotSupported -> {
+                fragmentNavController.slideFromBottom(
+                    R.id.wcAccountTypeNotSupportedDialog,
+                    WCAccountTypeNotSupportedDialog.Input(wcSupportState.accountTypeDescription)
+                )
+            }
+
+            else -> {}
+        }
+        viewModel.wcSupportStateHandled()
+    }
+
+    uiState.deeplinkPage?.let { deepLinkPage ->
+        LaunchedEffect(Unit) {
+            delay(500)
+            fragmentNavController.slideFromRight(
+                deepLinkPage.navigationId,
+                deepLinkPage.input
+            )
+            viewModel.deeplinkPageHandled()
+        }
+    }
+
+    uiState.openSend?.let { openSend ->
+        fragmentNavController.slideFromRight(
+            R.id.sendTokenSelectFragment,
+            SendTokenSelectFragment.Input(
+                openSend.blockchainTypes,
+                openSend.tokenTypes,
+                openSend.address,
+                openSend.amount,
+                openSend.memo,
+            )
+        )
+        viewModel.onSendOpened()
+    }
+
+    LifecycleEventEffect(event = Lifecycle.Event.ON_RESUME) {
         viewModel.onResume()
     }
+}
 
-    //  RateAppDialogFragment.Listener
+@Composable
+private fun BadgedIcon(
+    badge: MainModule.BadgeType?,
+    icon: @Composable BoxScope.() -> Unit,
+) {
+    when (badge) {
+        is MainModule.BadgeType.BadgeNumber ->
+            BadgedBox(
+                badge = {
+                    BadgeText(
+                        text = badge.number.toString(),
+                    )
+                },
+                content = icon
+            )
 
-    override fun onClickRateApp() {
-        openAppInPlayMarket()
-    }
+        MainModule.BadgeType.BadgeDot ->
+            BadgedBox(
+                badge = {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(
+                                ComposeAppTheme.colors.lucian,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                    ) { }
+                },
+                content = icon
+            )
 
-    private fun openAppInPlayMarket() {
-        context?.let { context ->
-            RateAppManager.openPlayMarket(context)
+        else -> {
+            Box {
+                icon()
+            }
         }
     }
+}
 
-    private fun getBottomBadge(): View? {
-        if (bottomBadgeView != null) {
-            return bottomBadgeView
-        }
-
-        val bottomMenu = binding.bottomNavigation.getChildAt(0) as? BottomNavigationMenuView
-        bottomBadgeView = LayoutInflater.from(activity)
-            .inflate(R.layout.view_bottom_navigation_badge, bottomMenu, false)
-
-        return bottomBadgeView
+fun NavController.safeGetBackStackEntry(destinationId: Int): NavBackStackEntry? {
+    return try {
+        this.getBackStackEntry(destinationId)
+    } catch (e: IllegalArgumentException) {
+        null
     }
 }

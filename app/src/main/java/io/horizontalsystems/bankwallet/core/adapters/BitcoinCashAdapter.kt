@@ -1,12 +1,13 @@
 package io.horizontalsystems.bankwallet.core.adapters
 
-import io.horizontalsystems.bankwallet.core.AdapterErrorWrongParameters
 import io.horizontalsystems.bankwallet.core.App
+import io.horizontalsystems.bankwallet.core.BackgroundManager
 import io.horizontalsystems.bankwallet.core.ISendBitcoinAdapter
 import io.horizontalsystems.bankwallet.core.UnsupportedAccountException
+import io.horizontalsystems.bankwallet.core.UsedAddress
+import io.horizontalsystems.bankwallet.core.bitcoinCashCoinType
+import io.horizontalsystems.bankwallet.core.kitCoinType
 import io.horizontalsystems.bankwallet.entities.AccountType
-import io.horizontalsystems.bankwallet.entities.BitcoinCashCoinType
-import io.horizontalsystems.bankwallet.entities.SyncMode
 import io.horizontalsystems.bankwallet.entities.Wallet
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
 import io.horizontalsystems.bitcoincash.BitcoinCashKit
@@ -16,33 +17,36 @@ import io.horizontalsystems.bitcoincore.BitcoinCore
 import io.horizontalsystems.bitcoincore.models.BalanceInfo
 import io.horizontalsystems.bitcoincore.models.BlockInfo
 import io.horizontalsystems.bitcoincore.models.TransactionInfo
-import io.horizontalsystems.core.BackgroundManager
-import java.math.BigDecimal
+import io.horizontalsystems.marketkit.models.BlockchainType
+import io.horizontalsystems.marketkit.models.TokenType
 
 class BitcoinCashAdapter(
-        override val kit: BitcoinCashKit,
-        syncMode: SyncMode?,
-        backgroundManager: BackgroundManager,
-        wallet: Wallet,
-        testMode: Boolean
-) : BitcoinBaseAdapter(kit, syncMode, backgroundManager, wallet, testMode), BitcoinCashKit.Listener, ISendBitcoinAdapter {
+    override val kit: BitcoinCashKit,
+    syncMode: BitcoinCore.SyncMode,
+    backgroundManager: BackgroundManager,
+    wallet: Wallet,
+) : BitcoinBaseAdapter(kit, syncMode, backgroundManager, wallet), BitcoinCashKit.Listener, ISendBitcoinAdapter {
 
-    constructor(wallet: Wallet, syncMode: SyncMode?, testMode: Boolean, backgroundManager: BackgroundManager) :
-            this(createKit(wallet, syncMode, testMode), syncMode, backgroundManager, wallet, testMode)
+    constructor(
+        wallet: Wallet,
+        syncMode: BitcoinCore.SyncMode,
+        backgroundManager: BackgroundManager,
+        addressType: TokenType.AddressType
+    ) : this(createKit(wallet, syncMode, addressType), syncMode, backgroundManager, wallet)
 
     init {
         kit.listener = this
     }
 
     //
-    // BitcoinBaseAdapter
-    //
-
-    override val satoshisInBitcoin: BigDecimal = BigDecimal.valueOf(Math.pow(10.0, decimal.toDouble()))
-
-    //
     // BitcoinCashKit Listener
     //
+
+    override val explorerTitle: String
+        get() = "blockchair.com"
+
+    override fun getTransactionUrl(transactionHash: String): String =
+        "https://blockchair.com/bitcoin-cash/transaction/$transactionHash"
 
     override fun onBalanceUpdate(balance: BalanceInfo) {
         balanceUpdatedSubject.onNext(Unit)
@@ -74,31 +78,103 @@ class BitcoinCashAdapter(
         // ignored for now
     }
 
-    companion object {
+    override val blockchainType = BlockchainType.BitcoinCash
 
-        private fun createKit(wallet: Wallet, syncMode: SyncMode?, testMode: Boolean): BitcoinCashKit {
+    override fun usedAddresses(change: Boolean): List<UsedAddress> =
+        kit.usedAddresses(change).map { UsedAddress(it.index, it.address, "https://blockchair.com/bitcoin-cash/address/${it.address}") }
+
+    companion object {
+        private const val confirmationsThreshold = 1
+
+        private fun createKit(
+            wallet: Wallet,
+            syncMode: BitcoinCore.SyncMode,
+            addressType: TokenType.AddressType
+        ): BitcoinCashKit {
             val account = wallet.account
-            val accountType = (account.type as? AccountType.Mnemonic) ?: throw UnsupportedAccountException()
-            val bchCoinType = wallet.coinSettings.bitcoinCashCoinType ?: throw AdapterErrorWrongParameters("BitcoinCashCoinType is null")
-            val kitCoinType = when(bchCoinType){
-                BitcoinCashCoinType.type145 -> MainNetBitcoinCash.CoinType.Type145
-                BitcoinCashCoinType.type0 -> MainNetBitcoinCash.CoinType.Type0
+            val networkType = getNetworkType(addressType.kitCoinType)
+            when (val accountType = account.type) {
+                is AccountType.HdExtendedKey -> {
+                    return BitcoinCashKit(
+                        context = App.instance,
+                        extendedKey = accountType.hdExtendedKey,
+                        walletId = account.id,
+                        syncMode = syncMode,
+                        networkType = networkType,
+                        confirmationsThreshold = confirmationsThreshold
+                    )
+                }
+
+                is AccountType.Mnemonic -> {
+                    return BitcoinCashKit(
+                        context = App.instance,
+                        words = accountType.words,
+                        passphrase = accountType.passphrase,
+                        walletId = account.id,
+                        syncMode = syncMode,
+                        networkType = networkType,
+                        confirmationsThreshold = confirmationsThreshold
+                    )
+                }
+
+                is AccountType.BitcoinAddress -> {
+                    return BitcoinCashKit(
+                        context = App.instance,
+                        watchAddress = accountType.address,
+                        walletId = account.id,
+                        syncMode = syncMode,
+                        networkType = networkType,
+                        confirmationsThreshold = confirmationsThreshold,
+                    )
+                }
+
+                else -> throw UnsupportedAccountException()
             }
 
-            return BitcoinCashKit(context = App.instance,
-                    words = accountType.words,
-                    passphrase = accountType.passphrase,
-                    walletId = account.id,
-                    syncMode = getSyncMode(syncMode ?: SyncMode.Slow),
-                    networkType = getNetworkType(testMode, kitCoinType),
-                    confirmationsThreshold = confirmationsThreshold)
         }
 
-        fun clear(walletId: String, testMode: Boolean) {
-            BitcoinCashKit.clear(App.instance, getNetworkType(testMode), walletId)
+        fun clear(walletId: String) {
+            BitcoinCashKit.clear(App.instance, getNetworkType(), walletId)
         }
 
-        private fun getNetworkType(testMode: Boolean, kitCoinType: MainNetBitcoinCash.CoinType = MainNetBitcoinCash.CoinType.Type145) =
-                if (testMode) NetworkType.TestNet else NetworkType.MainNet(kitCoinType)
+        private fun getNetworkType(kitCoinType: MainNetBitcoinCash.CoinType = MainNetBitcoinCash.CoinType.Type145) =
+            NetworkType.MainNet(kitCoinType)
+
+        fun firstAddress(accountType: AccountType, tokenType: TokenType) : String {
+            val bitcoinCashCoinType = tokenType.bitcoinCashCoinType ?: throw IllegalArgumentException()
+
+            val kitCoinType = when (bitcoinCashCoinType) {
+                TokenType.AddressType.Type0 -> MainNetBitcoinCash.CoinType.Type0
+                TokenType.AddressType.Type145 -> MainNetBitcoinCash.CoinType.Type145
+            }
+
+            val networkType = NetworkType.MainNet(kitCoinType)
+
+            when (accountType) {
+                is AccountType.Mnemonic -> {
+                    val seed = accountType.seed
+
+                    val address = BitcoinCashKit.firstAddress(
+                        seed,
+                        networkType
+                    )
+
+                    return address.stringValue
+                }
+                is AccountType.HdExtendedKey -> {
+                    val key = accountType.hdExtendedKey
+                    val address = BitcoinCashKit.firstAddress(
+                        key,
+                        networkType
+                    )
+
+                    return address.stringValue
+                }
+                is AccountType.BitcoinAddress -> {
+                    return accountType.address
+                }
+                else -> throw UnsupportedAccountException()
+            }
+        }
     }
 }

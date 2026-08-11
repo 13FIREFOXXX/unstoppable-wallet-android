@@ -1,97 +1,113 @@
 package io.horizontalsystems.bankwallet.core.adapters.zcash
 
-import cash.z.ecc.android.sdk.db.entity.ConfirmedTransaction
-import cash.z.ecc.android.sdk.db.entity.PendingTransaction
-import cash.z.ecc.android.sdk.db.entity.hasRawTransactionId
-import cash.z.ecc.android.sdk.db.entity.isMined
+import cash.z.ecc.android.sdk.SdkSynchronizer
+import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.TransactionOverview
+import cash.z.ecc.android.sdk.model.TransactionRecipient
 import io.horizontalsystems.bankwallet.modules.transactions.FilterTransactionType
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
-import io.reactivex.Observable
 import io.reactivex.Single
 import io.reactivex.subjects.PublishSubject
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.min
 
-class ZcashTransactionsProvider(private val receiveAddress: String) {
-
-    private val confirmedTransactions = mutableListOf<ZcashTransaction>()
-    private val pendingTransactions = mutableListOf<ZcashTransaction>()
+class ZcashTransactionsProvider(
+    private val accountUuid: AccountUuid,
+    private val synchronizer: SdkSynchronizer
+) {
+    private val mutex = Mutex()
+    private var transactions = listOf<ZcashTransaction>()
     private val newTransactionsSubject = PublishSubject.create<List<ZcashTransaction>>()
 
-    private fun getAllTransactionsSorted(): List<ZcashTransaction> {
-        return confirmedTransactions.union(pendingTransactions).sortedDescending()
-    }
+    fun onTransactions(transactionOverviews: List<TransactionOverview>) {
+        synchronizer.coroutineScope.launch {
+            mutex.withLock {
+                val newTransactions = transactionOverviews.filter { tx ->
+                    transactions.none { it.transactionHash.contentEquals(tx.txId.value.byteArray) && it.minedHeight == tx.minedHeight?.value }
+                }
 
-    @Synchronized
-    fun onClearedTransactions(transactions: List<ConfirmedTransaction>) {
-        val newTransactions = transactions.filter { tx -> tx.minedHeight > 0 && !confirmedTransactions.any { it.id == tx.id } }
-
-        if (newTransactions.isNotEmpty()) {
-            val newZcashTransactions = newTransactions.map { ZcashTransaction(it, receiveAddress) }
-            newTransactionsSubject.onNext(newZcashTransactions)
-            confirmedTransactions.addAll(newZcashTransactions)
+                if (newTransactions.isNotEmpty()) {
+                    val newZcashTransactions = newTransactions.map {
+                        val recipients = if (it.isSentTransaction) {
+                            synchronizer.getRecipients(it)
+                                .filterIsInstance<TransactionRecipient>()
+                                .toList()
+                        } else {
+                            null
+                        }
+                        val memo = synchronizer.getMemos(it).firstOrNull()
+                        ZcashTransaction(accountUuid, it, recipients, memo)
+                    }
+                    newTransactionsSubject.onNext(newZcashTransactions)
+                    val notUpdatedTransactions =
+                        transactions.filter { old -> newZcashTransactions.none { new -> new.transactionHash.contentEquals(old.transactionHash) } }
+                    transactions = (notUpdatedTransactions + newZcashTransactions).sortedDescending()
+                }
+            }
         }
     }
 
-    @Synchronized
-    fun onPendingTransactions(transactions: List<PendingTransaction>) {
-        val newTransactions = transactions.filter { tx -> tx.hasRawTransactionId() && !tx.isMined() && !pendingTransactions.any { it.id == tx.id } }
+    fun getNewTransactionsFlowable(transactionType: FilterTransactionType, address: String?): Flowable<List<ZcashTransaction>> {
+        val filters = getFilters(transactionType, address)
 
-        if (newTransactions.isNotEmpty()) {
-            val newZcashTransactions = newTransactions.map { ZcashTransaction(it, receiveAddress) }
-            newTransactionsSubject.onNext(newZcashTransactions)
-            pendingTransactions.addAll(newZcashTransactions)
+        val observable = if (filters.isEmpty()) {
+            newTransactionsSubject
+        } else {
+            newTransactionsSubject.map { txs ->
+                txs.filter { tx ->
+                    filters.all { filter -> filter.invoke(tx) }
+                }
+            }.filter {
+                it.isNotEmpty()
+            }
         }
+
+        return observable.toFlowable(BackpressureStrategy.LATEST)
     }
 
-    fun getNewTransactionsFlowable(transactionType: FilterTransactionType): Flowable<List<ZcashTransaction>> {
-        val observable = when (transactionType) {
-            FilterTransactionType.All -> newTransactionsSubject
-            FilterTransactionType.Incoming -> {
-                newTransactionsSubject
-                    .map { it.filter { it.isIncoming } }
-                    .filter { it.isNotEmpty() }
-            }
-            FilterTransactionType.Outgoing -> {
-                newTransactionsSubject
-                    .map { it.filter { !it.isIncoming } }
-                    .filter { it.isNotEmpty() }
-            }
+    private fun getFilters(
+        transactionType: FilterTransactionType,
+        address: String?,
+    ) = buildList<(ZcashTransaction) -> Boolean> {
+        when (transactionType) {
+            FilterTransactionType.All -> Unit
+            FilterTransactionType.Incoming -> add { it.isIncoming }
+            FilterTransactionType.Outgoing -> add { !it.isIncoming }
             FilterTransactionType.Swap,
-            FilterTransactionType.Approve -> Observable.empty()
+            FilterTransactionType.Approve -> add { false }
         }
 
-        return observable.toFlowable(BackpressureStrategy.BUFFER)
+        if (address != null) {
+            add { tx ->
+                tx.recipients?.any { it.addressValue == address } ?: false
+            }
+        }
     }
 
-    @Synchronized
     fun getTransactions(
         from: Triple<ByteArray, Long, Int>?,
         transactionType: FilterTransactionType,
+        address: String?,
         limit: Int,
-    ): Single<List<ZcashTransaction>> {
-        return when (transactionType) {
-            FilterTransactionType.All -> getTxsFiltered(from, limit, null)
-            FilterTransactionType.Incoming -> getTxsFiltered(from, limit, true)
-            FilterTransactionType.Outgoing -> getTxsFiltered(from, limit, false)
-            FilterTransactionType.Swap,
-            FilterTransactionType.Approve, -> Single.just(listOf())
-        }
-    }
-
-    private fun getTxsFiltered(from: Triple<ByteArray, Long, Int>?, limit: Int, incoming: Boolean?): Single<List<ZcashTransaction>> = Single.create { emitter ->
+    ) = Single.create { emitter ->
         try {
-            val transactions = when (incoming) {
-                true -> getAllTransactionsSorted().filter { it.isIncoming }
-                false -> getAllTransactionsSorted().filter { !it.isIncoming }
-                null -> getAllTransactionsSorted()
+            val filters = getFilters(transactionType, address)
+            val filtered = when {
+                filters.isEmpty() -> transactions
+                else -> transactions.filter { tx -> filters.all { it.invoke(tx) } }
             }
 
             val fromIndex = from?.let { (transactionHash, timestamp, transactionIndex) ->
-                transactions.indexOfFirst { it.transactionHash.contentEquals(transactionHash) && it.timestamp == timestamp && it.transactionIndex == transactionIndex } + 1
+                filtered.indexOfFirst { it.transactionHash.contentEquals(transactionHash) && it.timestamp == timestamp && it.transactionIndex == transactionIndex } + 1
             } ?: 0
 
-            emitter.onSuccess(transactions.subList(fromIndex, min(transactions.size, fromIndex + limit)))
+            emitter.onSuccess(filtered.subList(fromIndex, min(filtered.size, fromIndex + limit)))
         } catch (error: Throwable) {
             emitter.onError(error)
         }

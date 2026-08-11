@@ -1,16 +1,24 @@
 package io.horizontalsystems.bankwallet.modules.transactions
 
 import io.horizontalsystems.bankwallet.core.Clearable
-import io.horizontalsystems.bankwallet.core.IWalletManager
-import io.horizontalsystems.bankwallet.core.managers.TransactionAdapterManager
-import io.horizontalsystems.bankwallet.core.subscribeIO
+import io.horizontalsystems.bankwallet.core.managers.SpamManager
 import io.horizontalsystems.bankwallet.entities.CurrencyValue
 import io.horizontalsystems.bankwallet.entities.LastBlockInfo
-import io.horizontalsystems.bankwallet.entities.Wallet
+import io.horizontalsystems.bankwallet.entities.nft.NftAssetBriefMetadata
+import io.horizontalsystems.bankwallet.entities.nft.NftUid
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
-import io.reactivex.Observable
-import io.reactivex.disposables.CompositeDisposable
-import io.reactivex.subjects.BehaviorSubject
+import io.horizontalsystems.bankwallet.entities.transactionrecords.nftUids
+import io.horizontalsystems.bankwallet.modules.contacts.ContactsRepository
+import io.horizontalsystems.bankwallet.modules.contacts.model.Contact
+import io.horizontalsystems.marketkit.models.Blockchain
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
@@ -18,67 +26,102 @@ class TransactionsService(
     private val transactionRecordRepository: ITransactionRecordRepository,
     private val rateRepository: TransactionsRateRepository,
     private val transactionSyncStateRepository: TransactionSyncStateRepository,
-    private val transactionAdapterManager: TransactionAdapterManager,
-    private val walletManager: IWalletManager,
-    private val transactionFilterService: TransactionFilterService
+    private val contactsRepository: ContactsRepository,
+    private val nftMetadataService: NftMetadataService,
+    private val spamManager: SpamManager,
 ) : Clearable {
 
-    private val itemsSubject = BehaviorSubject.create<List<TransactionItem>>()
-    val itemsObservable: Observable<List<TransactionItem>> get() = itemsSubject
+    private val _itemsFlow = MutableStateFlow<List<TransactionItem>>(listOf())
+    val itemsFlow get() = _itemsFlow.asStateFlow()
 
     val syncingObservable get() = transactionSyncStateRepository.syncingObservable
 
-    private val typesSubject = BehaviorSubject.create<Pair<List<FilterTransactionType>, FilterTransactionType>>()
-    val typesObservable get() = typesSubject
-
-    private val walletsSubject = BehaviorSubject.create<Pair<List<TransactionWallet>, TransactionWallet?>>()
-    val walletsObservable get() = walletsSubject
-
-    private val disposables = CompositeDisposable()
     private val transactionItems = CopyOnWriteArrayList<TransactionItem>()
 
-    init {
-        handleUpdatedWallets(walletManager.activeWallets)
+    private val coroutineScope = CoroutineScope(Dispatchers.IO)
 
-        transactionAdapterManager.adaptersReadyObservable
-            .subscribeIO {
-                handleUpdatedWallets(walletManager.activeWallets)
-            }
-            .let {
-                disposables.add(it)
-            }
-
-        transactionRecordRepository.itemsObservable
-            .subscribeIO {
+    fun start() {
+        coroutineScope.launch {
+            transactionRecordRepository.itemsObservable.asFlow().collect {
                 handleUpdatedRecords(it)
             }
-            .let {
-                disposables.add(it)
-            }
-
-        rateRepository.dataExpiredObservable
-            .subscribeIO {
+        }
+        coroutineScope.launch {
+            rateRepository.dataExpiredObservable.asFlow().collect {
                 handleUpdatedHistoricalRates()
             }
-            .let {
-                disposables.add(it)
-            }
-
-        rateRepository.historicalRateObservable
-            .subscribeIO {
+        }
+        coroutineScope.launch {
+            rateRepository.historicalRateObservable.asFlow().collect {
                 handleUpdatedHistoricalRate(it.first, it.second)
             }
-            .let {
-                disposables.add(it)
+        }
+        coroutineScope.launch {
+            transactionSyncStateRepository.lastBlockInfoObservable.asFlow()
+                .collect { (source, lastBlockInfo) ->
+                    handleLastBlockInfo(source, lastBlockInfo)
+                }
+        }
+        coroutineScope.launch {
+            nftMetadataService.assetsBriefMetadataFlow.collect {
+                handle(it)
             }
+        }
+        coroutineScope.launch {
+            contactsRepository.contactsFlow.collect {
+                handleContactsUpdate()
+            }
+        }
+    }
 
-        transactionSyncStateRepository.lastBlockInfoObservable
-            .subscribeIO { (source, lastBlockInfo) ->
-                handleLastBlockInfo(source, lastBlockInfo)
+    fun set(
+        transactionWallets: List<TransactionWallet>,
+        transactionWallet: TransactionWallet?,
+        filterTransactionType: FilterTransactionType,
+        blockchain: Blockchain?,
+        contact: Contact?
+    ) {
+        transactionRecordRepository.set(
+            transactionWallets,
+            transactionWallet,
+            filterTransactionType,
+            blockchain,
+            contact
+        )
+
+        transactionSyncStateRepository.setTransactionWallets(transactionWallets)
+    }
+
+    @Synchronized
+    private fun handleContactsUpdate() {
+        val tmpList = mutableListOf<TransactionItem>()
+        transactionItems.forEach {
+            tmpList.add(it.copy())
+        }
+
+        transactionItems.clear()
+        transactionItems.addAll(tmpList)
+
+        emitItems()
+    }
+
+    @Synchronized
+    private fun handle(assetBriefMetadataMap: Map<NftUid, NftAssetBriefMetadata>) {
+        var updated = false
+        transactionItems.forEachIndexed { index, item ->
+            val tmpMetadata = item.nftMetadata.toMutableMap()
+            item.record.nftUids.forEach { nftUid ->
+                assetBriefMetadataMap[nftUid]?.let {
+                    tmpMetadata[nftUid] = it
+                }
             }
-            .let {
-                disposables.add(it)
-            }
+            transactionItems[index] = item.copy(nftMetadata = tmpMetadata)
+            updated = true
+        }
+
+        if (updated) {
+            emitItems()
+        }
     }
 
     @Synchronized
@@ -92,7 +135,7 @@ class TransactionsService(
         }
 
         if (updated) {
-            itemsSubject.onNext(transactionItems)
+            emitItems()
         }
     }
 
@@ -115,7 +158,7 @@ class TransactionsService(
         }
 
         if (updated) {
-            itemsSubject.onNext(transactionItems)
+            emitItems()
         }
     }
 
@@ -128,29 +171,55 @@ class TransactionsService(
             transactionItems[i] = item.copy(currencyValue = currencyValue)
         }
 
-        itemsSubject.onNext(transactionItems)
+        emitItems()
     }
 
     @Synchronized
     private fun handleUpdatedRecords(transactionRecords: List<TransactionRecord>) {
         val tmpList = mutableListOf<TransactionItem>()
 
+        val nftUids = transactionRecords.nftUids
+        val nftMetadata = nftMetadataService.assetsBriefMetadata(nftUids)
+
+        val missingNftUids = nftUids.subtract(nftMetadata.keys)
+        if (missingNftUids.isNotEmpty()) {
+            coroutineScope.launch {
+                nftMetadataService.fetch(missingNftUids)
+            }
+        }
+
+        val newRecords = mutableListOf<TransactionRecord>()
         transactionRecords.forEach { record ->
             var transactionItem = transactionItems.find { it.record == record }
-
             if (transactionItem == null) {
+                newRecords.add(record)
+            }
+
+            if (record.spam && spamManager.hideSuspiciousTx) return@forEach
+
+            transactionItem = if (transactionItem == null) {
                 val lastBlockInfo = transactionSyncStateRepository.getLastBlockInfo(record.source)
                 val currencyValue = getCurrencyValue(record)
 
-                transactionItem = TransactionItem(record, currencyValue, lastBlockInfo)
+                TransactionItem(record, currencyValue, lastBlockInfo, nftMetadata)
+            } else {
+                transactionItem.copy(record = record)
             }
 
             tmpList.add(transactionItem)
         }
 
+        if (newRecords.isNotEmpty() && newRecords.all { it.spam }) {
+            loadNext()
+        }
+
         transactionItems.clear()
         transactionItems.addAll(tmpList)
-        itemsSubject.onNext(transactionItems)
+        emitItems()
+    }
+
+    private fun emitItems() {
+        _itemsFlow.update { transactionItems.toList() }
     }
 
     private fun getCurrencyValue(record: TransactionRecord): CurrencyValue? {
@@ -161,42 +230,18 @@ class TransactionsService(
             ?.let { rate -> CurrencyValue(rate.currency, decimalValue * rate.value) }
     }
 
-    @Synchronized
-    private fun handleUpdatedWallets(wallets: List<Wallet>) {
-        transactionFilterService.setWallets(wallets)
-
-        val transactionWallets = transactionFilterService.getTransactionWallets()
-
-        transactionSyncStateRepository.setTransactionWallets(transactionWallets)
-        transactionRecordRepository.setWallets(transactionWallets, transactionFilterService.selectedWallet, transactionFilterService.selectedTransactionType)
-
-        walletsSubject.onNext(Pair(transactionWallets, transactionFilterService.selectedWallet))
-        typesSubject.onNext(Pair(transactionFilterService.getFilterTypes(), transactionFilterService.selectedTransactionType))
-    }
-
     override fun clear() {
-        disposables.clear()
-
         transactionRecordRepository.clear()
         rateRepository.clear()
         transactionSyncStateRepository.clear()
+        coroutineScope.cancel()
     }
 
     private val executorService = Executors.newCachedThreadPool()
 
-    fun setFilterType(f: FilterTransactionType) {
+    fun reload() {
         executorService.submit {
-            typesSubject.onNext(Pair(transactionFilterService.getFilterTypes(), f))
-            transactionFilterService.selectedTransactionType = f
-            transactionRecordRepository.setTransactionType(f)
-        }
-    }
-
-    fun setFilterCoin(w: TransactionWallet?) {
-        executorService.submit {
-            walletsSubject.onNext(Pair(transactionFilterService.getTransactionWallets(), w))
-            transactionFilterService.selectedWallet = w
-            transactionRecordRepository.setSelectedWallet(w)
+            transactionRecordRepository.reload()
         }
     }
 

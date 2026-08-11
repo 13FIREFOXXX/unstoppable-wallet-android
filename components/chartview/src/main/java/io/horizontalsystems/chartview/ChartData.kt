@@ -1,37 +1,111 @@
 package io.horizontalsystems.chartview
 
-import android.util.Range
 import androidx.compose.runtime.Immutable
+import io.horizontalsystems.chartview.models.ChartIndicator
 import io.horizontalsystems.chartview.models.ChartPoint
-import io.horizontalsystems.chartview.models.ChartPointF
+import java.lang.Float.max
+import java.lang.Float.min
 import java.math.BigDecimal
-import kotlin.math.abs
 
 @Immutable
 data class ChartData(
-    val items: List<ChartDataItemImmutable>,
-    val startTimestamp: Long,
-    val endTimestamp: Long,
-    val isExpired: Boolean = false,
-    val valueRange: Range<Float>
+    val items: List<ChartPoint>,
+    val isMovementChart: Boolean,
+    val disabled: Boolean = false,
+    val indicators: Map<String, ChartIndicator> = mapOf(),
 ) {
+    var macd: ChartIndicator.Macd? = null
+    var rsi: ChartIndicator.Rsi? = null
 
-    fun values(name: Indicator): List<ChartDataValueImmutable> {
-        return items.mapNotNull { it.values[name] }
+    val movingAverages by lazy {
+        buildMap {
+            indicators.forEach { (id, indicator) ->
+                if (indicator is ChartIndicator.MovingAverage) {
+                    put(id, indicator)
+                }
+            }
+        }
     }
 
-    fun valuesByTimestamp(name: Indicator): LinkedHashMap<Long, Float> {
+    init {
+        for (indicator in indicators.values) {
+            when (indicator) {
+                is ChartIndicator.Macd -> {
+                    macd = indicator
+                }
+
+                is ChartIndicator.Rsi -> {
+                    rsi = indicator
+                }
+
+                is ChartIndicator.MovingAverage -> {
+
+                }
+            }
+        }
+    }
+
+    val minValue: Float by lazy {
+        var valuesMin = items.minOf { it.value }
+        movingAverages
+            .mapNotNull { it.value.line.minOfOrNull { it.value } }
+            .minOrNull()
+            ?.let { indicatorsMin ->
+                valuesMin = min(valuesMin, indicatorsMin)
+            }
+
+        valuesMin
+    }
+
+    val maxValue: Float by lazy {
+        var valuesMax = items.maxOf { it.value }
+        movingAverages
+            .mapNotNull { it.value.line.maxOfOrNull { it.value } }
+            .maxOrNull()
+            ?.let { indicatorsMax ->
+                valuesMax = max(valuesMax, indicatorsMax)
+            }
+        valuesMax
+    }
+
+    val startTimestamp: Long by lazy {
+        items.first().timestamp
+    }
+
+    val endTimestamp: Long by lazy {
+        items.last().timestamp
+    }
+
+    fun valuesByTimestamp(): LinkedHashMap<Long, Float> {
+        return LinkedHashMap(
+            items.associate { item ->
+                item.timestamp to item.value
+            }
+        )
+    }
+
+    fun volumeByTimestamp(): LinkedHashMap<Long, Float> {
         return LinkedHashMap(
             items.mapNotNull { item ->
-                item.values[name]?.let {
-                    item.timestamp to it.value
+                item.chartVolume?.value?.let {
+                    item.timestamp to it
+                }
+            }.toMap()
+        )
+    }
+
+    fun dominanceByTimestamp(): LinkedHashMap<Long, Float> {
+        return LinkedHashMap(
+            items.mapNotNull { item ->
+                item.dominance?.let {
+                    item.timestamp to it
                 }
             }.toMap()
         )
     }
 
     fun diff(): BigDecimal {
-        val values = items.mapNotNull { it.values[Indicator.Candle]?.value }
+        val values = items.map { it.value }
         if (values.isEmpty()) {
             return BigDecimal.ZERO
         }
@@ -42,165 +116,14 @@ data class ChartData(
             return BigDecimal.ZERO
         }
 
-        return ((lastValue - firstValue) / firstValue * 100).toBigDecimal()
-    }
-}
-
-@Immutable
-data class ChartDataValueImmutable(val value: Float, val point: ChartPointF)
-
-@Immutable
-data class ChartDataItemImmutable(
-    val timestamp: Long,
-    val values: Map<Indicator, ChartDataValueImmutable?>
-)
-
-class ChartDataBuilder private constructor(
-    points: List<ChartPoint>,
-    start: Long?,
-    end: Long?,
-    private val isExpired: Boolean = false
-) {
-
-    companion object {
-        fun buildFromPoints(
-            points: List<ChartPoint>,
-            startTimestamp: Long? = null,
-            endTimestamp: Long? = null,
-            isExpired: Boolean = false
-        ): ChartData {
-            return ChartDataBuilder(
-                points,
-                startTimestamp,
-                endTimestamp,
-                isExpired
-            ).build()
+        return try {
+            ((lastValue - firstValue) / firstValue * 100).toBigDecimal()
+        } catch(e: Exception) {
+            BigDecimal.ZERO
         }
     }
 
-    private val startTimestamp = start ?: points.first().timestamp
-    private val endTimestamp = end ?: points.last().timestamp
-
-    private val ranges: MutableMap<Indicator, Range<Float>> = mutableMapOf()
-
-    val valueRange by lazy {
-        ranges[Indicator.Candle] ?: Range(0f, 1f)
-    }
-
-    val volumeRange by lazy {
-        val range = ranges[Indicator.Volume]
-        Range(0f, range?.upper ?: 1f)
-    }
-
-    val rsiRange = Range(0f, 100f)
-
-    val dominanceRange by lazy {
-        ranges[Indicator.Dominance] ?: Range(0f, 1f)
-    }
-
-    val histogramRange by lazy {
-        val histogram = ranges[Indicator.MacdHistogram]
-
-        val max = listOf(histogram?.lower, histogram?.upper)
-            .mapNotNull { it }
-            .map { abs(it) }
-            .maxOrNull() ?: 1f
-
-        Range(-max, max)
-    }
-
-    val macdRange by lazy {
-        val macd = ranges[Indicator.Macd]
-        val signal = ranges[Indicator.MacdSignal]
-        val histogram = ranges[Indicator.MacdHistogram]
-
-        val max = listOf(
-            macd?.lower,
-            macd?.upper,
-            signal?.lower,
-            signal?.upper,
-            histogram?.lower,
-            histogram?.upper
-        )
-            .mapNotNull { it }
-            .map { abs(it) }
-            .maxOrNull() ?: 1f
-
-        Range(-max, max)
-    }
-
-    val immutableItems: List<ChartDataItemImmutable>
-
-    init {
-        points.forEach { point: ChartPoint ->
-            adjustRange(Indicator.Candle, point.value)
-            point.indicators.forEach { (indicator, value) ->
-                value?.let {
-                    adjustRange(indicator, it)
-                }
-            }
-        }
-
-        val visibleTimeInterval = endTimestamp - startTimestamp
-
-        immutableItems = points.map { point ->
-            val timestamp = point.timestamp - startTimestamp
-            val x = (timestamp.toFloat() / visibleTimeInterval)
-
-            val valuesImmutable = mapOf(Indicator.Candle to ChartDataValueImmutable(point.value, ChartPointF(x, getPointY(point.value, getRangeForIndicator(Indicator.Candle)))))
-                .plus(
-                    point.indicators.mapNotNull { (indicator, value) ->
-                        value?.let {
-                            indicator to ChartDataValueImmutable(value, ChartPointF(x, getPointY(value, getRangeForIndicator(indicator))))
-                        }
-                    }
-                )
-
-            ChartDataItemImmutable(point.timestamp, valuesImmutable)
-        }
-    }
-
-    private fun getPointY(
-        value: Float,
-        range: Range<Float>,
-    ): Float {
-        val delta = range.upper - range.lower
-        return if (delta == 0F && range.upper > 0f) 0.5f else (value - range.lower) / delta
-    }
-
-
-    fun getRangeForIndicator(indicator: Indicator) = when (indicator) {
-        Indicator.Candle -> valueRange
-        Indicator.EmaFast -> valueRange
-        Indicator.EmaSlow -> valueRange
-        Indicator.Volume -> volumeRange
-        Indicator.Dominance -> dominanceRange
-        Indicator.Rsi -> rsiRange
-        Indicator.Macd -> macdRange
-        Indicator.MacdSignal -> macdRange
-        Indicator.MacdHistogram -> histogramRange
-    }
-
-    // Ranges
-
-    private fun adjustRange(indicator: Indicator, value: Float) {
-        val prevRange = ranges[indicator] ?: Range(value, value)
-
-        var prevLower = prevRange.lower
-        var prevUpper = prevRange.upper
-
-        if (prevLower > value) {
-            prevLower = value
-        }
-
-        if (prevUpper < value) {
-            prevUpper = value
-        }
-
-        ranges[indicator] = Range(prevLower, prevUpper)
-    }
-
-    fun build(): ChartData {
-        return ChartData(immutableItems, startTimestamp, endTimestamp, isExpired, valueRange)
+    fun sum(): BigDecimal {
+        return items.map { it.value }.sum().toBigDecimal()
     }
 }

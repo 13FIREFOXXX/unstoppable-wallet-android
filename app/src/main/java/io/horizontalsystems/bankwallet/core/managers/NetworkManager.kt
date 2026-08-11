@@ -3,19 +3,23 @@ package io.horizontalsystems.bankwallet.core.managers
 import android.annotation.SuppressLint
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
-import com.google.gson.annotations.SerializedName
-import io.horizontalsystems.bankwallet.core.App
+import com.google.gson.Strictness
 import io.horizontalsystems.bankwallet.core.INetworkManager
 import io.reactivex.Flowable
 import io.reactivex.Single
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava2.RxJava2CallAdapterFactory
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
-import retrofit2.http.*
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Headers
+import retrofit2.http.POST
+import retrofit2.http.Query
+import retrofit2.http.Url
 import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -27,11 +31,11 @@ import javax.net.ssl.X509TrustManager
 
 class NetworkManager : INetworkManager {
 
-    override fun getMarkdown(host: String, path: String): Single<String> {
+    override suspend fun getMarkdown(host: String, path: String): String {
         return ServiceGuide.service(host).getGuide(path)
     }
 
-    override fun getReleaseNotes(host: String, path: String): Single<JsonObject> {
+    override suspend fun getReleaseNotes(host: String, path: String): JsonObject {
         return ServiceChangeLogs.service(host).getReleaseNotes(path)
     }
 
@@ -52,24 +56,16 @@ class NetworkManager : INetworkManager {
         return ServiceEvmContractInfo.service(host).getTokenInfo(path)
     }
 
-    override fun getBep2TokeInfo(symbol: String): Single<TokenInfoService.Bep2TokenInfo> {
-        return TokenInfoService.service().getBep2TokenInfo(symbol)
+    override suspend fun registerApp(userId: String, referralCode: String)
+            : MiniAppRegisterService.RegisterAppResponse {
+        return MiniAppRegisterService.service().registerApp(userId, referralCode)
     }
 
-    override fun getEvmTokeInfo(tokenType: String, address: String): Single<TokenInfoService.EvmTokenInfo> {
-        return TokenInfoService.service().getTokenInfo(tokenType, address)
-    }
-
-    override suspend fun subscribe(host: String, path: String, body: String): JsonObject {
-        return ServiceNotifications.service(host).subscribe(path, body)
-    }
-
-    override suspend fun unsubscribe(host: String, path: String, body: String): JsonObject {
-        return ServiceNotifications.service(host).unsubscribe(path, body)
-    }
-
-    override suspend fun getNotifications(host: String, path: String): Response<JsonObject> {
-        return ServiceNotifications.service(host).getNotifications(path)
+    override suspend fun getWCWhiteList(
+        host: String,
+        path: String
+    ): List<ServiceWCWhitelist.WCWhiteList> {
+        return ServiceWCWhitelist.service(host).getWhiteList(path)
     }
 }
 
@@ -116,40 +112,6 @@ object ServiceEvmContractInfo {
 
 }
 
-object TokenInfoService {
-    private val apiUrl = "${App.appConfigProvider.marketApiBaseUrl}/v1/token_info/"
-
-    fun service(): TokenInfoAPI {
-        return APIClient.retrofit(apiUrl, 60)
-            .create(TokenInfoAPI::class.java)
-    }
-
-    data class Bep2TokenInfo(
-        val name: String,
-        @SerializedName("original_symbol")
-        val originalSymbol: String,
-        @SerializedName("contract_decimals")
-        val decimals: Int
-    )
-
-    data class EvmTokenInfo(
-        val name: String,
-        val symbol: String,
-        val decimals: Int
-    )
-
-    interface TokenInfoAPI {
-        @GET("bep2")
-        fun getBep2TokenInfo(@Query("symbol") symbol: String): Single<Bep2TokenInfo>
-
-        @GET("{tokenType}")
-        fun getTokenInfo(
-            @Path("tokenType") tokenType: String,
-            @Query("address") address: String
-        ): Single<EvmTokenInfo>
-    }
-}
-
 object ServiceGuide {
     fun service(apiURL: String): GuidesAPI {
         return APIClient.retrofit(apiURL, 60, true).create(GuidesAPI::class.java)
@@ -157,29 +119,7 @@ object ServiceGuide {
 
     interface GuidesAPI {
         @GET
-        fun getGuide(@Url path: String): Single<String>
-    }
-}
-
-object ServiceNotifications {
-    fun service(apiURL: String): NotificationsAPI {
-        return APIClient.retrofit(apiURL, 60)
-            .create(NotificationsAPI::class.java)
-    }
-
-    interface NotificationsAPI {
-
-        @GET
-        @Headers("Content-Type: application/json")
-        suspend fun getNotifications(@Url path: String): Response<JsonObject>
-
-        @POST
-        @Headers("Content-Type: application/json")
-        suspend fun subscribe(@Url path: String, @Body body: String): JsonObject
-
-        @POST
-        @Headers("Content-Type: application/json")
-        suspend fun unsubscribe(@Url path: String, @Body body: String): JsonObject
+        suspend fun getGuide(@Url path: String): String
     }
 }
 
@@ -193,8 +133,48 @@ object ServiceChangeLogs {
 
         @GET
         @Headers("Content-Type: application/json")
-        fun getReleaseNotes(@Url path: String): Single<JsonObject>
+        suspend fun getReleaseNotes(@Url path: String): JsonObject
     }
+}
+
+object MiniAppRegisterService {
+    private val apiUrl = "https://be.unstoppable.money/"
+
+    fun service(): UnstoppableApi {
+        return APIClient.retrofit(apiUrl, 60)
+            .create(UnstoppableApi::class.java)
+    }
+
+    interface UnstoppableApi {
+        @GET("api/v1/tasks/registerApp")
+        suspend fun registerApp(
+            @Query("userId") userId: String,
+            @Query("referralCode") referralCode: String
+        ): RegisterAppResponse
+    }
+
+    data class RegisterAppResponse(
+        val success: Boolean,
+        val message: String
+    )
+}
+
+object ServiceWCWhitelist {
+    fun service(apiURL: String): WCWhiteListAPI {
+        return APIClient.retrofit(apiURL, 60)
+            .create(WCWhiteListAPI::class.java)
+    }
+
+    interface WCWhiteListAPI {
+        @GET
+        @Headers("Content-Type: application/json")
+        suspend fun getWhiteList(@Url path: String): List<WCWhiteList>
+    }
+
+    data class WCWhiteList(
+        val name: String,
+        val url: String
+    )
 }
 
 object APIClient {
@@ -203,10 +183,46 @@ object APIClient {
         level = HttpLoggingInterceptor.Level.BASIC
     }
 
+    private fun buildClient(headers: Map<String, String>): OkHttpClient {
+        val headersInterceptor = Interceptor { chain ->
+            val requestBuilder = chain.request().newBuilder()
+            headers.forEach { (name, value) ->
+                requestBuilder.header(name, value)
+            }
+            chain.proceed(requestBuilder.build())
+        }
+
+        return OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor(logger)
+            .addInterceptor(headersInterceptor)
+            .build()
+    }
+
+    fun build(baseUrl: String, headers: Map<String, String> = mapOf()): Retrofit {
+        val client = buildClient(headers)
+
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(client)
+            .addCallAdapterFactory(RxJava2CallAdapterFactory.create())
+            .addConverterFactory(
+                GsonConverterFactory
+                    .create(GsonBuilder().setStrictness(Strictness.LENIENT).create())
+            )
+            .build()
+    }
+
     //share OkHttpClient
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(logger)
         .build()
+
+    val gson by lazy {
+        val gsonBuilder = GsonBuilder().setStrictness(Strictness.LENIENT)
+        gsonBuilder.create()
+    }
 
     fun retrofit(apiURL: String, timeout: Long = 60, isSafeCall: Boolean = true): Retrofit {
 
@@ -218,13 +234,11 @@ object APIClient {
         if (!isSafeCall) // if host name cannot be verified, has no or self signed certificate, do unsafe request
             setUnsafeSocketFactory(httpClient)
 
-        val gsonBuilder = GsonBuilder().setLenient()
-
         return Retrofit.Builder()
             .baseUrl(apiURL)
             .addCallAdapterFactory(RxJava2CallAdapterFactory.create())
             .addConverterFactory(ScalarsConverterFactory.create())
-            .addConverterFactory(GsonConverterFactory.create(gsonBuilder.create()))
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .client(httpClient.build())
             .build()
     }

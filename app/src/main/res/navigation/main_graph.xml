@@ -1,318 +1,158 @@
 <?xml version="1.0" encoding="utf-8"?>
 <navigation xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/main_graph"
     app:startDestination="@id/mainFragment">
 
-    <include app:graph="@navigation/privacy_settings_graph" />
-    <include app:graph="@navigation/wallet_connect_graph" />
-
     <fragment
         android:id="@+id/mainFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.main.MainFragment"
-        tools:layout="@layout/fragment_main">
-        <action
-            android:id="@+id/mainFragment_to_manageWalletsFragment"
-            app:destination="@id/manageWalletsFragment" />
-        <action
-            android:id="@+id/mainFragment_to_manageKeysFragment"
-            app:destination="@id/manageAccountsFragment" />
-        <action
-            android:id="@+id/mainFragment_to_securitySettingsFragment"
-            app:destination="@id/securitySettingsFragment" />
-        <action
-            android:id="@+id/mainFragment_to_faqListFragment"
-            app:destination="@id/faqListFragment" />
-        <action
-            android:id="@+id/mainFragment_to_academyFragment"
-            app:destination="@id/academyFragment" />
-        <action
-            android:id="@+id/mainFragment_to_baseCurrencySettingsFragment"
-            app:destination="@id/baseCurrencySettingsFragment" />
-        <action
-            android:id="@+id/mainFragment_to_languageSettingsFragment"
-            app:destination="@id/languageSettingsFragment" />
-        <action
-            android:id="@+id/mainFragment_to_themeSwitchFragment"
-            app:destination="@id/themeSwitchFragment" />
-        <action
-            android:id="@+id/mainFragment_to_aboutAppFragment"
-            app:destination="@id/aboutAppFragment" />
-        <action
-            android:id="@+id/mainFragment_to_experimentalFeaturesFragment"
-            app:destination="@id/experimentalFeaturesFragment" />
-        <action
-            android:id="@+id/mainFragment_to_privacySettingsFragment"
-            app:destination="@id/privacy_settings_graph" />
-        <action
-            android:id="@+id/mainFragment_to_backupKeyFragment"
-            app:destination="@id/backupKeyFragment" />
-        <action
-            android:id="@+id/mainFragment_to_coinFragment"
-            app:destination="@id/coinFragment" />
-        <action
-            android:id="@+id/mainFragment_to_metricPageFragment"
-            app:destination="@id/metricsPageFragment" />
-        <action
-            android:id="@+id/mainFragment_to_swapFragment"
-            app:destination="@id/swapFragment" />
-        <action
-            android:id="@+id/mainFragment_to_walletConnect"
-            app:destination="@id/wallet_connect_graph" />
-        <action
-            android:id="@+id/mainFragment_to_transactionInfoFragment"
-            app:destination="@id/transactionInfoFragment" />
-        <action
-            android:id="@+id/mainFragment_to_marketSearchFragment"
-            app:destination="@id/marketSearchFragment" />
-        <action
-            android:id="@+id/mainFragment_to_sendEvmFragment"
-            app:destination="@id/sendEvmFragment" />
-        <action
-            android:id="@+id/mainFragment_to_receiveFragment"
-            app:destination="@id/receiveFragment" />
-        <action
-            android:id="@+id/mainFragment_to_releaseNotesFragment"
-            app:destination="@id/releaseNotesFragment" />
-        <action
-            android:id="@+id/mainFragment_to_wc2SendEthereumTransactionRequestFragment"
-            app:destination="@id/wc2SendEthereumTransactionRequestFragment" />
-        <action
-            android:id="@+id/mainFragment_to_wc2SignMessageRequestFragment"
-            app:destination="@id/wc2SignMessageRequestFragment" />
-    </fragment>
-    <fragment
-        android:id="@+id/wc2SignMessageRequestFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.request.signmessage.v2.WC2SignMessageRequestFragment">
-        <action
-            android:id="@+id/wcSignMessageRequestFragment_to_wcDisplayTypedMessageFragment"
-            app:destination="@id/wcDisplayTypedMessageFragment" />
-    </fragment>
-    <fragment
-        android:id="@+id/wc2SendEthereumTransactionRequestFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.request.sendtransaction.v2.WC2SendEthereumTransactionRequestFragment"/>
-    <fragment
-        android:id="@+id/wcDisplayTypedMessageFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.request.signmessage.WCDisplayTypedMessageFragment"/>
-    <fragment
-        android:id="@+id/sendEvmFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.sendevm.SendEvmFragment"
-        tools:layout="@layout/fragment_send_evm">
-        <action
-            android:id="@+id/sendEvmFragment_to_sendEvmConfirmationFragment"
-            app:destination="@id/sendEvmConfirmationFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.main.MainFragment"/>
     <fragment
         android:id="@+id/sendEvmConfirmationFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.sendevm.confirmation.SendEvmConfirmationFragment"
-        tools:layout="@layout/fragment_confirmation_send_evm" />
-
+        android:name="io.horizontalsystems.bankwallet.modules.send.evm.confirmation.SendEvmConfirmationFragment"/>
     <fragment
-        android:id="@+id/sendEvmFeeSettingsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.evmfee.EvmFeeSettingsFragment" />
-
+        android:id="@+id/sendEvmSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.send.evm.settings.SendEvmSettingsFragment" />
+    <fragment
+        android:id="@+id/filterCoinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.transactions.FilterCoinFragment" />
+   <fragment
+        android:id="@+id/filterBlockchainFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.transactions.FilterBlockchainFragment" />
+   <fragment
+        android:id="@+id/transactionFilterFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.transactions.TransactionsFilterFragment" />
     <fragment
         android:id="@+id/transactionInfoFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.TransactionInfoFragment"
-        tools:layout="@layout/fragment_transaction_info">
-        <action
-            android:id="@+id/transactionInfoFragment_to_transactionSpeedUpCancelFragment"
-            app:destination="@id/transactionSpeedUpCancelFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.TransactionInfoFragment" />
     <fragment
         android:id="@+id/transactionSpeedUpCancelFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.options.TransactionSpeedUpCancelFragment"
-        tools:layout="@layout/fragment_confirmation_send_evm" />
+        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.options.TransactionSpeedUpCancelFragment"/>
+    <fragment
+        android:id="@+id/transactionSpeedUpCancelTransactionSettings"
+        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.options.TransactionSpeedUpCancelTransactionSettingsFragment"/>
+    <fragment
+        android:id="@+id/resendBitcoinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.resendbitcoin.ResendBitcoinFragment"/>
     <fragment
         android:id="@+id/manageWalletsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsFragment"
-        tools:layout="@layout/fragment_manage_wallets">
-        <action
-            android:id="@+id/manageWalletsFragment_to_addToken"
-            app:destination="@id/addTokenFragment" />
-    </fragment>
-
-
+        android:name="io.horizontalsystems.bankwallet.modules.managewallets.ManageWalletsFragment"/>
     <fragment
         android:id="@+id/manageAccountsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.manageaccounts.ManageAccountsFragment"
-        tools:layout="@layout/fragment_manage_accounts">
-        <action
-            android:id="@+id/manageAccountsFragment_to_createAccountFragment"
-            app:destination="@id/createAccountFragment" />
-        <action
-            android:id="@+id/manageAccountsFragment_to_restoreMnemonicFragment"
-            app:destination="@id/restoreMnemonicFragment" />
-        <action
-            android:id="@+id/manageAccountsFragment_to_manageAccount"
-            app:destination="@id/manageAccountFragment" />
-    </fragment>
-
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccounts.ManageAccountsFragment" />
     <fragment
         android:id="@+id/manageAccountFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountFragment"
-        tools:layout="@layout/fragment_manage_account">
-        <action
-            android:id="@+id/manageAccountFragment_to_showKeyFragment"
-            app:destination="@id/showKeyIntroFragment" />
-        <action
-            android:id="@+id/manageAccountFragment_to_backupKeyFragment"
-            app:destination="@id/backupKeyFragment" />
-        <action
-            android:id="@+id/manageAccountFragment_to_networkSettingsFragment"
-            app:destination="@id/networkSettingsFragment" />
-    </fragment>
-
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.ManageAccountFragment"/>
     <fragment
-        android:id="@+id/showKeyIntroFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.showkey.ShowKeyIntroFragment"
-        tools:layout="@layout/fragment_show_key_intro">
-        <action
-            android:id="@+id/showKeyIntroFragment_to_pinFragment"
-            app:destination="@id/pinFragment" />
-        <action
-            android:id="@+id/showKeyIntroFragment_to_showKeyMainFragment"
-            app:destination="@id/showKeyMainFragment" />
-    </fragment>
-
+        android:id="@+id/privateKeysFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.privatekeys.PrivateKeysFragment"/>
+     <fragment
+        android:id="@+id/publicKeysFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.publickeys.PublicKeysFragment"/>
     <fragment
-        android:id="@+id/showKeyMainFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.showkey.ShowKeyMainFragment"
-        tools:layout="@layout/fragment_show_key_main" />
-
+        android:id="@+id/evmAddressFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.evmaddress.EvmAddressFragment"/>
+    <fragment
+        android:id="@+id/recoveryPhraseFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.recoveryphrase.RecoveryPhraseFragment"/>
+    <fragment
+        android:id="@+id/evmPrivateKeyFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.evmprivatekey.EvmPrivateKeyFragment"/>
+    <fragment
+        android:id="@+id/stellarSecretKeyFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.stellarsecretkey.StellarSecretKeyFragment"/>
+    <fragment
+        android:id="@+id/showExtendedKeyFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.showextendedkey.ShowExtendedKeyFragment"/>
+    <fragment
+        android:id="@+id/showMoneroKeyFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.showmonerokey.ShowMoneroKeyFragment"/>
     <fragment
         android:id="@+id/backupKeyFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.backupkey.BackupKeyFragment"
-        tools:layout="@layout/fragment_backup_key">
-        <action
-            android:id="@+id/backupKeyFragment_to_pinFragment"
-            app:destination="@id/pinFragment" />
-        <action
-            android:id="@+id/backupKeyFragment_to_showBackupWordsFragment"
-            app:destination="@id/showBackupWordsFragment" />
-    </fragment>
-
-    <fragment
-        android:id="@+id/showBackupWordsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.backupkey.ShowBackupWordsFragment"
-        tools:layout="@layout/fragment_show_backup_words">
-        <action
-            android:id="@+id/showBackupWordsFragment_to_backupConfirmationKeyFragment"
-            app:destination="@id/backupConfirmationKeyFragment" />
-    </fragment>
-
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.backupkey.BackupKeyFragment"/>
     <fragment
         android:id="@+id/backupConfirmationKeyFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.backupconfirmkey.BackupConfirmKeyFragment"
-        tools:layout="@layout/fragment_backup_words_confirm" />
-
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.backupconfirmkey.BackupConfirmKeyFragment" />
+    <fragment
+        android:id="@+id/backupLocalFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.backuplocal.BackupLocalFragment"/>
+     <fragment
+        android:id="@+id/transactionLockTimeInfoFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.info.TransactionLockTimeInfoFragment"/>
+    <fragment
+        android:id="@+id/transactionDoubleSpendInfoFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.info.TransactionDoubleSpendInfoFragment"/>
     <fragment
         android:id="@+id/securitySettingsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.security.SecuritySettingsFragment"
-        tools:layout="@layout/fragment_settings_security">
-        <action
-            android:id="@+id/securitySettingsFragment_to_privacySettingsFragment"
-            app:destination="@id/privacy_settings_graph" />
-        <action
-            android:id="@+id/securitySettingsFragment_to_pinFragment"
-            app:destination="@id/pinFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.settings.security.SecuritySettingsFragment"/>
     <fragment
-        android:id="@+id/appStatusFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.appstatus.AppStatusFragment"
-        tools:layout="@layout/fragment_app_status" />
+        android:id="@+id/privacySettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.privacy.PrivacySettingsFragment"/>
+    <fragment
+        android:id="@+id/blockchainSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.blockchainsettings.BlockchainSettingsFragment"/>
+    <fragment
+        android:id="@+id/autoLockIntervalsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.security.autolock.AutoLockIntervalsFragment" />
+    <fragment
+        android:id="@+id/backupManagerFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.backuplocal.fullbackup.BackupManagerFragment"/>
     <fragment
         android:id="@+id/faqListFragment"
         android:name="io.horizontalsystems.bankwallet.modules.settings.faq.FaqListFragment"
-        android:label="@string/Settings_Faq"
-        tools:layout="@layout/fragment_faq_list">
-        <action
-            android:id="@+id/faqFragment_to_markdownFragment"
-            app:destination="@id/markdownFragment" />
-    </fragment>
+        android:label="@string/Settings_Faq"/>
     <fragment
         android:id="@+id/academyFragment"
         android:name="io.horizontalsystems.bankwallet.modules.settings.guides.GuidesFragment"
-        android:label="@string/Guides_Title"
-        tools:layout="@layout/fragment_guides">
-        <action
-            android:id="@+id/academyFragment_to_markdownFragment"
-            app:destination="@id/markdownFragment" />
-    </fragment>
+        android:label="@string/Guides_Title" />
     <fragment
-        android:id="@+id/launchScreenSettingsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.launch.LaunchPageFragment" />
+        android:id="@+id/appearanceFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.appearance.AppearanceFragment" />
     <fragment
         android:id="@+id/baseCurrencySettingsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.basecurrency.BaseCurrencySettingsFragment"
-        tools:layout="@layout/fragment_base_currency_settings" />
+        android:name="io.horizontalsystems.bankwallet.modules.basecurrency.BaseCurrencySettingsFragment" />
     <fragment
         android:id="@+id/languageSettingsFragment"
-        android:name="io.horizontalsystems.languageswitcher.LanguageSettingsFragment"
-        tools:layout="@layout/fragment_language_settings" />
+        android:name="io.horizontalsystems.bankwallet.modules.settings.language.LanguageSettingsFragment" />
     <fragment
-        android:id="@+id/themeSwitchFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.theme.ThemeSwitchFragment"
-        tools:layout="@layout/fragment_theme_switcher" />
+        android:id="@+id/subscriptionFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.subscription.SubscriptionFragment" />
     <fragment
         android:id="@+id/termsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.terms.TermsFragment"
-        tools:layout="@layout/fragment_terms_settings" />
+        android:name="io.horizontalsystems.bankwallet.modules.settings.terms.TermsFragment"/>
     <fragment
         android:id="@+id/aboutAppFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.about.AboutFragment"
-        tools:layout="@layout/fragment_about">
-        <action
-            android:id="@+id/aboutAppFragment_to_appStatusFragment"
-            app:destination="@id/appStatusFragment" />
-        <action
-            android:id="@+id/aboutAppFragment_to_termsFragment"
-            app:destination="@id/termsFragment" />
-        <action
-            android:id="@+id/aboutAppFragment_to_releaseNotesFragment"
-            app:destination="@id/releaseNotesFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.settings.about.AboutFragment"/>
     <fragment
-        android:id="@+id/experimentalFeaturesFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.experimental.ExperimentalFeaturesFragment"
-        tools:layout="@layout/fragment_experimental_features">
-        <action
-            android:id="@+id/experimentalFeaturesFragment_to_bitcoinHodlingFragment"
-            app:destination="@id/bitcoinHodlingFragment" />
-    </fragment>
+        android:id="@+id/donateAddressesFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.donate.DonateAddressesFragment"/>
+    <fragment
+        android:id="@+id/donateTokenSelectFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.donate.DonateTokenSelectFragment"/>
     <fragment
         android:id="@+id/metricsPageFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.metricspage.MetricsPageFragment"
-        tools:layout="@layout/fragment_metrics_page" />
+        android:name="io.horizontalsystems.bankwallet.modules.market.metricspage.MetricsPageFragment" />
     <fragment
         android:id="@+id/coinFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.coin.CoinFragment"
-        tools:layout="@layout/fragment_coin">
-        <action
-            android:id="@+id/coinFragment_to_coinMarketsFragment"
-            app:destination="@id/coinMarketsFragment" />
-        <action
-            android:id="@+id/coinFragment_to_coinMajorHoldersFragment"
-            app:destination="@id/coinMajorHoldersFragment" />
-        <action
-            android:id="@+id/coinFragment_to_coinAuditsFragment"
-            app:destination="@id/coinAuditsFragment" />
-        <action
-            android:id="@+id/coinFragment_to_coinSecurityInfoFragment"
-            app:destination="@id/coinSecurityInfoFragment" />
-        <action
-            android:id="@+id/coinFragment_to_markdownFragment"
-            app:destination="@id/markdownFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.coin.CoinFragment" />
     <fragment
-        android:id="@+id/coinMarketsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.coin.coinmarkets.CoinMarketsFragment"
-        tools:layout="@layout/fragment_coin_markets" />
+        android:id="@+id/indicatorsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.coin.indicators.IndicatorsFragment" />
+    <fragment
+        android:id="@+id/indicatorSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.coin.indicators.IndicatorSettingsFragment" />
+    <fragment
+        android:id="@+id/coinAnalyticsInfoFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.info.CoinAnalyticsInfoFragment" />
+    <fragment
+        android:id="@+id/overallScoreInfoFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.info.OverallScoreInfoFragment" />
     <fragment
         android:id="@+id/coinMajorHoldersFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.coin.majorholders.CoinMajorHoldersFragment"
-        tools:layout="@layout/fragment_recyclerview" />
+        android:name="io.horizontalsystems.bankwallet.modules.coin.majorholders.CoinMajorHoldersFragment" />
+    <fragment
+        android:id="@+id/coinRankFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.coin.ranks.CoinRankFragment" />
     <fragment
         android:id="@+id/coinTreasuriesFragment"
         android:name="io.horizontalsystems.bankwallet.modules.coin.treasuries.CoinTreasuriesFragment" />
@@ -326,195 +166,290 @@
         android:id="@+id/coinReportsFragment"
         android:name="io.horizontalsystems.bankwallet.modules.coin.reports.CoinReportsFragment" />
     <fragment
-        android:id="@+id/coinSecurityInfoFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.coin.details.CoinSecurityInfoFragment" />
+        android:id="@+id/coinDetectorsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.coin.detectors.DetectorsFragment" />
     <fragment
-        android:id="@+id/pinFragment"
-        android:name="io.horizontalsystems.pin.PinFragment"
-        tools:layout="@layout/fragment_pin" />
+        android:id="@+id/setPinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.SetPinFragment" />
     <fragment
-        android:id="@+id/bitcoinHodlingFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.settings.experimental.bitcoinhodling.BitcoinHodlingFragment"
-        tools:layout="@layout/fragment_bitcoin_hodling" />
+        android:id="@+id/editPinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.EditPinFragment" />
+    <fragment
+        android:id="@+id/setDuressPinIntroFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.SetDuressPinIntroFragment" />
+    <fragment
+        android:id="@+id/setDuressPinSelectAccounts"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.SetDuressPinSelectAccountsFragment" />
+    <fragment
+        android:id="@+id/setDuressPinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.SetDuressPinFragment" />
+    <fragment
+        android:id="@+id/editDuressPinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.EditDuressPinFragment" />
+    <fragment
+        android:id="@+id/confirmPinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.pin.ConfirmPinFragment" />
     <fragment
         android:id="@+id/releaseNotesFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.releasenotes.ReleaseNotesFragment"
-        tools:layout="@layout/fragment_release_notes" />
+        android:name="io.horizontalsystems.bankwallet.modules.releasenotes.ReleaseNotesFragment" />
     <fragment
         android:id="@+id/markdownFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.markdown.MarkdownFragment"
-        tools:layout="@layout/fragment_markdown">
-        <action
-            android:id="@+id/markdownFragment_markdownFragment"
-            app:destination="@id/markdownFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.markdown.MarkdownFragment"/>
     <fragment
         android:id="@+id/addTokenFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.addtoken.AddTokenFragment"
-        tools:layout="@layout/fragment_add_token" />
+        android:name="io.horizontalsystems.bankwallet.modules.addtoken.AddTokenFragment"/>
     <fragment
-        android:id="@+id/swapFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.SwapMainFragment"
-        android:label="@string/Swap"
-        tools:layout="@layout/fragment_swap">
-        <action
-            android:id="@+id/swapFragment_to_swapApproveFragment"
-            app:destination="@id/swapApproveFragment" />
-        <action
-            android:id="@+id/swapFragment_to_uniswapConfirmationFragment"
-            app:destination="@id/uniswapConfirmationFragment" />
-        <action
-            android:id="@+id/swapFragment_to_oneInchConfirmationFragment"
-            app:destination="@id/oneInchConfirmationFragment" />
-        <action
-            android:id="@+id/swapFragment_to_swapSettingsMainFragment"
-            app:destination="@id/swapSettingsMainFragment" />
-    </fragment>
+        android:id="@+id/eip20ApproveFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.eip20approve.Eip20ApproveFragment" />
     <fragment
-        android:id="@+id/swapApproveFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.approve.SwapApproveFragment"
-        tools:layout="@layout/fragment_swap_approve">
-        <action
-            android:id="@+id/swapApproveFragment_to_swapApproveConfirmationFragment"
-            app:destination="@id/swapApproveConfirmationFragment" />
-    </fragment>
+        android:id="@+id/eip20RevokeTransactionSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.eip20revoke.Eip20RevokeTransactionSettingsFragment" />
     <fragment
-        android:id="@+id/uniswapConfirmationFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.confirmation.uniswap.UniswapConfirmationFragment"
-        tools:layout="@layout/fragment_confirmation_send_evm" />
+        android:id="@+id/eip20RevokeConfirmFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.eip20revoke.Eip20RevokeConfirmFragment" />
     <fragment
-        android:id="@+id/oneInchConfirmationFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.confirmation.oneinch.OneInchSwapConfirmationFragment"
-        tools:layout="@layout/fragment_confirmation_send_evm" />
-
+        android:id="@+id/eip20ApproveConfirmFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.eip20approve.Eip20ApproveConfirmFragment" />
     <fragment
-        android:id="@+id/swapApproveConfirmationFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.approve.confirmation.SwapApproveConfirmationFragment"
-        tools:layout="@layout/fragment_confirmation_send_evm" />
-
-    <fragment
-        android:id="@+id/swapInfoFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.info.SwapInfoFragment"
-        tools:layout="@layout/fragment_swap_info" />
-    <fragment
-        android:id="@+id/swapSettingsMainFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.settings.SwapSettingsMainFragment"
-        android:label="SwapTradeOptionsFragment">
-        <action
-            android:id="@+id/swapSettingsMainFragment_to_swapInfoFragment"
-            app:destination="@id/swapInfoFragment" />
-    </fragment>
+        android:id="@+id/eip20ApproveTransactionSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.eip20approve.Eip20ApproveTransactionSettingsFragment" />
     <fragment
         android:id="@+id/marketSearchFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.search.MarketSearchFragment">
-        <action
-            android:id="@+id/marketSearchFragment_to_marketAdvancedSearchFragment"
-            app:destination="@id/marketAdvancedSearchFragment" />
-        <action
-            android:id="@+id/marketSearchFragment_to_marketTopCoinsFragment"
-            app:destination="@id/marketTopCoinsFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.market.search.MarketSearchFragment"/>
+    <fragment
+        android:id="@+id/marketPlatformFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.platform.MarketPlatformFragment"/>
     <fragment
         android:id="@+id/marketAdvancedSearchFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.advancedsearch.MarketAdvancedSearchFragment"
-        tools:layout="@layout/fragment_market_search_filter">
-        <action
-            android:id="@+id/marketAdvancedSearchFragment_to_marketAdvancedSearchFragmentResults"
-            app:destination="@id/marketAdvancedSearchResultsFragment" />
-    </fragment>
+        android:name="io.horizontalsystems.bankwallet.modules.market.filters.MarketFiltersFragment"/>
     <fragment
-        android:id="@+id/marketTopCoinsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.topcoins.MarketTopCoinsFragment"></fragment>
+        android:id="@+id/blockchainsSelectorFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.filters.BlockchainsSelectorFragment"/>
     <fragment
-        android:id="@+id/marketCategoryFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.category.MarketCategoryFragment"></fragment>
+        android:id="@+id/sectorsSelectorFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.filters.SectorsSelectorFragment"/>
+    <fragment
+        android:id="@+id/marketSectorFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.sector.MarketSectorFragment"/>
     <fragment
         android:id="@+id/marketAdvancedSearchResultsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.market.advancedsearch.MarketAdvancedSearchResultsFragment"
-        tools:layout="@layout/fragment_market_advanced_search_results" />
+        android:name="io.horizontalsystems.bankwallet.modules.market.filtersresult.MarketFiltersResultsFragment"/>
+    <fragment
+        android:id="@+id/marketSignalsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.favorites.MarketSignalsFragment" />
     <fragment
         android:id="@+id/createAccountFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.createaccount.CreateAccountFragment"
-        tools:layout="@layout/fragment_create_account" />
+        android:name="io.horizontalsystems.bankwallet.modules.createaccount.CreateAccountFragment" />
     <fragment
-        android:id="@+id/restoreMnemonicFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.restore.restoremnemonic.RestoreMnemonicFragment"
-        tools:layout="@layout/fragment_restore_mnemonic" />
+        android:id="@+id/restoreAccountFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.restoreaccount.RestoreAccountFragment" />
+    <fragment
+        android:id="@+id/importWalletFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.importwallet.ImportWalletFragment" />
+    <fragment
+        android:id="@+id/restoreLocalFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.restorelocal.RestoreLocalFragment" />
     <fragment
         android:id="@+id/watchAddressFragment"
         android:name="io.horizontalsystems.bankwallet.modules.watchaddress.WatchAddressFragment" />
     <fragment
-        android:id="@+id/restoreSelectCoinsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.restore.restoreblockchains.RestoreBlockchainsFragment"
-        tools:layout="@layout/fragment_manage_wallets" />
+        android:id="@+id/selectBlockchainsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.watchaddress.selectblockchains.SelectBlockchainsFragment" />
+    <fragment
+        android:id="@+id/zcashConfigure"
+        android:name="io.horizontalsystems.bankwallet.modules.restoreconfig.BirthdayHeightConfig"/>
     <fragment
         android:id="@+id/receiveFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.receive.ReceiveFragment"
-        android:label="ReceiveFragment" />
+        android:name="io.horizontalsystems.bankwallet.modules.receive.ReceiveFragment" />
     <fragment
-        android:id="@+id/networkSettingsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.networksettings.NetworkSettingsFragment"
-        android:label="NetworkSettingsFragment">
-        <action
-            android:id="@+id/networkSettingsFragment_to_evmNetworkFragment"
-            app:destination="@id/evmNetworkFragment" />
-    </fragment>
+        android:id="@+id/receiveSelectZcashAddressTypeFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.receive.ZcashAddressTypeSelectFragment" />
+    <fragment
+        android:id="@+id/btcUsedAddressesFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.receive.BtcUsedAddressesFragment" />
+    <fragment
+        android:id="@+id/moneroSubaddressesFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.receive.monero.MoneroSubaddressesFragment" />
+    <fragment
+        android:id="@+id/receiveChooseCoinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.receive.ReceiveChooseCoinFragment" />
     <fragment
         android:id="@+id/evmNetworkFragment"
         android:name="io.horizontalsystems.bankwallet.modules.evmnetwork.EvmNetworkFragment"
         android:label="EvmNetworkFragment" />
     <fragment
+        android:id="@+id/solanaNetworkFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.solananetwork.SolanaNetworkFragment"
+        android:label="SolanaNetworkFragment" />
+    <fragment
+        android:id="@+id/moneroNetworkFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.moneronetwork.MoneroNetworkFragment"
+        android:label="MoneroNetworkFragment" />
+    <fragment
+        android:id="@+id/btcBlockchainSettingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.btcblockchainsettings.BtcBlockchainSettingsFragment"/>
+    <fragment
         android:id="@+id/tvlFragment"
         android:name="io.horizontalsystems.bankwallet.modules.market.tvl.TvlFragment" />
-
     <fragment
-        android:id="@+id/nftsFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.nft.collection.NftCollectionsFragment" />
-
+        android:id="@+id/etfFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.etf.EtfFragment" />
     <fragment
-        android:id="@+id/nftAssetFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.nft.asset.NftAssetFragment" />
-
-    <!--  Dialogs/BottomSheets  -->
-    <!--    <dialog-->
-    <!--        android:id="@+id/transactionInfoDialog"-->
-    <!--        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.TransactionInfoFragment"-->
-    <!--        tools:layout="@layout/fragment_transaction_info" />-->
-    <dialog
-        android:id="@+id/infoFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.InfoFragment"
-        tools:layout="@layout/fragment_info" />
-    <dialog
+        android:id="@+id/enterAddressFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.send.address.EnterAddressFragment" />
+    <fragment
+        android:id="@+id/sendXFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.send.SendFragment" />
+    <fragment
+        android:id="@+id/shieldZcash"
+        android:name="io.horizontalsystems.bankwallet.modules.send.zcash.shield.ShieldZcashFragment" />
+    <fragment
+        android:id="@+id/sendTokenSelectFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.sendtokenselect.SendTokenSelectFragment" />
+    <fragment
+        android:id="@+id/multiswap"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.SwapFragment" />
+    <fragment
+        android:id="@+id/swapSelectProvider"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.SwapSelectProviderFragment" />
+    <fragment
+        android:id="@+id/swapSettings"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.settings.SwapSettingsFragment" />
+    <fragment
+        android:id="@+id/swapTransactionSettings"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.settings.SwapTransactionSettingsFragment" />
+    <fragment
+        android:id="@+id/swapConfirm"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.SwapConfirmFragment" />
+    <fragment
+        android:id="@+id/sendConfirmation"
+        android:name="io.horizontalsystems.bankwallet.modules.send.SendConfirmationFragment" />
+    <fragment
+        android:id="@+id/feePriorityInfo"
+        android:name="io.horizontalsystems.bankwallet.modules.info.FeePriorityInfoFragment" />
+    <fragment
+        android:id="@+id/contactsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.contacts.ContactsFragment"/>
+    <fragment
+        android:id="@+id/chooseContact"
+        android:name="io.horizontalsystems.bankwallet.modules.contacts.ChooseContactFragment"/>
+    <fragment
+        android:id="@+id/selectContact"
+        android:name="io.horizontalsystems.bankwallet.modules.transactions.SelectContactFragment"/>
+    <fragment
         android:id="@+id/statusInfoDialog"
-        android:name="io.horizontalsystems.bankwallet.modules.transactionInfo.StatusInfoFragment"
-        tools:layout="@layout/fragment_status_info" />
-
-    <dialog
-        android:id="@+id/selectSwapCoinDialog"
-        android:name="io.horizontalsystems.bankwallet.modules.swap.coinselect.SelectSwapCoinDialogFragment"
-        tools:layout="@layout/fragment_swap_select_token" />
-
-    <dialog
-        android:id="@+id/wcErrorNoAccountFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.WCErrorNoAccountFragment" />
-
-    <dialog
-        android:id="@+id/wcErrorWatchAccountFragment"
-        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.WCErrorWatchAccountFragment" />
-
+        android:name="io.horizontalsystems.bankwallet.modules.info.TransactionStatusInfoFragment" />
+    <fragment
+        android:id="@+id/swapSelectCoinFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.multiswap.SwapSelectCoinFragment" />
+    <fragment
+        android:id="@+id/tokenBalanceFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.balance.token.TokenBalanceFragment" />
+    <fragment
+        android:id="@+id/кeyAccountInfoFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.manageaccount.showextendedkey.KeyAccountInfoFragment" />
+    <fragment
+        android:id="@+id/buySubscriptionFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.usersubscription.BuySubscriptionHavHostFragment"/>
     <dialog
         android:id="@+id/backupRequiredDialog"
         android:name="io.horizontalsystems.bankwallet.modules.manageaccount.dialogs.BackupRequiredDialog" />
-
+    <dialog
+        android:id="@+id/errorDisplayDialogFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.info.ErrorDisplayDialogFragment" />
+    <dialog
+        android:id="@+id/indicatorsAlertDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.coin.indicators.IndicatorsAlertDialog" />
     <dialog
         android:id="@+id/syncErrorDialog"
         android:name="io.horizontalsystems.bankwallet.modules.syncerror.SyncErrorDialog" />
-
     <dialog
         android:id="@+id/unlinkConfirmationDialog"
         android:name="io.horizontalsystems.bankwallet.modules.unlinkaccount.UnlinkAccountDialog" />
-
     <dialog
         android:id="@+id/feeSettingsInfoDialog"
         android:name="io.horizontalsystems.bankwallet.modules.evmfee.FeeSettingsInfoDialog" />
+    <dialog
+        android:id="@+id/proUsersInfoDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.profeatures.yakauthorization.ProUsersInfoDialog" />
+    <dialog
+        android:id="@+id/proUsersActivateDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.profeatures.yakauthorization.ProUsersActivateDialog" />
+    <dialog
+        android:id="@+id/confirmDeleteAllPairingsDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.pairing.ConfirmDeleteAllPairingsDialog" />
+    <dialog
+        android:id="@+id/configuredTokenInfo"
+        android:name="io.horizontalsystems.bankwallet.modules.configuredtoken.ConfiguredTokenInfoDialog" />
+    <dialog
+        android:id="@+id/addressRiskyBottomSheetAlert"
+        android:name="io.horizontalsystems.bankwallet.modules.send.AddressRiskyBottomSheetAlert" />
+    <dialog
+        android:id="@+id/defenseSystemFeatureDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.premium.DefenseSystemFeatureDialog" />
+    <dialog
+        android:id="@+id/wcSessionBottomSheetDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.session.WCSessionBottomSheet" />
+    <dialog
+        android:id="@+id/premiumSubscribedDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.usersubscription.ui.PremiumSubscribedDialog" />
+    <dialog
+        android:id="@+id/buySubscriptionDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.usersubscription.PremiumFeaturesDialog"/>
+
+    <!--Wallet Connect-->
+    <fragment
+        android:id="@+id/wcNetworksFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.session.WCNetworksFragment"/>
+    <fragment
+        android:id="@+id/wcSendEvmTransactionSettings"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.request.WCEvmTransactionSettingsFragment"/>
+    <fragment
+        android:id="@+id/wcListFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.list.WCListFragment"/>
+    <fragment
+        android:id="@+id/tcListFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.tonconnect.TonConnectMainFragment"/>
+    <fragment
+        android:id="@+id/tcSendRequestFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.tonconnect.TonConnectSendRequestFragment"/>
+    <fragment
+        android:id="@+id/tcNewFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.tonconnect.TonConnectNewFragment"/>
+    <fragment
+        android:id="@+id/wcPairingsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.pairing.WCPairingsFragment"/>
+    <dialog
+        android:id="@+id/wcErrorNoAccountFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.WCErrorNoAccountFragment" />
+    <dialog
+        android:id="@+id/wcAccountTypeNotSupportedDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.WCAccountTypeNotSupportedDialog" />
+    <dialog
+        android:id="@+id/selectSubscriptionPlanDialog"
+        android:name="io.horizontalsystems.bankwallet.modules.usersubscription.SelectPlanDialog"/>
+    <fragment
+        android:id="@+id/activateTokenFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.activatetoken.ActivateTokenFragment"/>
+    <fragment
+        android:id="@+id/whyDonateFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.donate.WhyDonateFragment"/>
+    <fragment
+        android:id="@+id/addressCheckerFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.addresschecker.AddressCheckerFragment"/>
+    <fragment
+        android:id="@+id/addressCheckFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.settings.addresschecker.AddressCheckFragment"/>
+    <fragment
+        android:id="@+id/roiSelectCoinsFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.roi.RoiSelectCoinsFragment"/>
+    <fragment
+        android:id="@+id/vaultFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.earn.vault.VaultFragment" />
+    <fragment
+        android:id="@+id/vaultsBlockchainsSelectorFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.market.earn.VaultBlockchainsSelectorFragment"/>
+    <dialog
+        android:id="@+id/wcRequestFragment"
+        android:name="io.horizontalsystems.bankwallet.modules.walletconnect.request.WCRequestFragment"/>
 </navigation>

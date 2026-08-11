@@ -1,101 +1,135 @@
 package io.horizontalsystems.bankwallet.ui.compose.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
-import io.horizontalsystems.bankwallet.ui.compose.SteelDark
+import io.horizontalsystems.bankwallet.ui.compose.Dark
+import java.math.BigDecimal
 
 @Composable
 fun Badge(modifier: Modifier = Modifier, text: String) {
-    Text(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(ComposeAppTheme.colors.jeremy)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+    BadgeText(
+        modifier = modifier,
         text = text,
-        color = ComposeAppTheme.colors.bran,
-        style = ComposeAppTheme.typography.microSB,
+        background = ComposeAppTheme.colors.blade,
+        textColor = ComposeAppTheme.colors.leah,
     )
 }
 
 @Composable
-fun BadgeRatingD(modifier: Modifier = Modifier, text: String) {
-    Text(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(ComposeAppTheme.colors.lightGrey)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        text = text,
-        color = SteelDark,
-        style = ComposeAppTheme.typography.microSB,
-    )
+fun BadgeWithDiff(
+    modifier: Modifier = Modifier,
+    text: String,
+    diff: BigDecimal? = null
+) {
+    BadgeBase(
+        modifier = modifier,
+        background = SolidColor(ComposeAppTheme.colors.blade)
+    ) {
+        Text(
+            text = text,
+            color = ComposeAppTheme.colors.leah,
+            style = ComposeAppTheme.typography.microSB,
+            maxLines = 1,
+        )
+        diff?.let { diffValue ->
+            Text(
+                modifier = Modifier.padding(start = 4.dp),
+                text = "${sign(diffValue)}${diff.abs()}",
+                color = diffColor(diffValue),
+                style = ComposeAppTheme.typography.microSB,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
-fun BadgeCount(
+fun BadgeText(
     modifier: Modifier = Modifier,
     text: String,
     background: Color = ComposeAppTheme.colors.lucian,
     textColor: Color = ComposeAppTheme.colors.white,
 ) {
-    Text(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(background)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            .defaultMinSize(minWidth = 14.dp),
-        text = text,
-        color = textColor,
-        style = ComposeAppTheme.typography.captionSB,
-        textAlign = TextAlign.Center,
-    )
+    BadgeBase(
+        modifier = modifier,
+        background = SolidColor(background),
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            style = ComposeAppTheme.typography.microSB,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
-fun BadgeCircle(modifier: Modifier = Modifier, text: String) {
-    Text(
-        text,
+fun BadgeOrangeGradient(
+    modifier: Modifier = Modifier,
+    text: String,
+) {
+    val gradientColors = listOf(Color(0xFFFFAA00), Color(0xFFFE4A11))
+    BadgeBase(
+        modifier = modifier,
+        background = Brush.horizontalGradient(gradientColors),
+    ) {
+        Text(
+            text = text,
+            color = Dark,
+            style = ComposeAppTheme.typography.microSB,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+
+@Composable
+fun BadgeBase(
+    modifier: Modifier = Modifier,
+    background: Brush,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
         modifier = modifier
-            .background(ComposeAppTheme.colors.lucian, shape = CircleShape)
-            .badgeLayout(),
-        color = ComposeAppTheme.colors.white,
-        style = ComposeAppTheme.typography.subhead1,
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        content = content
     )
 }
 
-fun Modifier.badgeLayout() =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-
-        val backgroundHeight = (placeable.height * 1.5).toInt()
-        val minPadding = backgroundHeight / 2
-
-        val width = maxOf(placeable.width + minPadding, backgroundHeight)
-        layout(width, backgroundHeight) {
-            placeable.place(
-                (width - placeable.width) / 2,
-                (backgroundHeight - placeable.height) / 2
-            )
-        }
+private fun sign(value: BigDecimal): String {
+    return when (value.signum()) {
+        1 -> "+"
+        -1 -> "-"
+        else -> ""
     }
+}
 
 @Preview
 @Composable
-fun BagdePreview() {
+fun BadgePreview() {
     ComposeAppTheme {
         Box(
             modifier = Modifier.padding(16.dp),
@@ -108,26 +142,47 @@ fun BagdePreview() {
 
 @Preview
 @Composable
-fun BagdeCountPreview() {
+fun BadgeCirclePreview() {
     ComposeAppTheme {
         Box(
             modifier = Modifier.padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            BadgeCount(text = "55")
+            BadgeText(
+                background = ComposeAppTheme.colors.issykBlue,
+                textColor = ComposeAppTheme.colors.tyler,
+                text = "1"
+            )
         }
     }
 }
 
 @Preview
 @Composable
-fun BagdeCirclePreview() {
+fun BadgeCircleSignal_Preview() {
     ComposeAppTheme {
         Box(
             modifier = Modifier.padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            BadgeCircle(text = "123")
+            BadgeText(
+                background = ComposeAppTheme.colors.red20,
+                textColor = ComposeAppTheme.colors.lucian,
+                text = "Sell"
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+fun BadgeWithDiffPreview() {
+    ComposeAppTheme {
+        Box(
+            modifier = Modifier.padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BadgeWithDiff(text = "35", diff = BigDecimal("5"))
         }
     }
 }

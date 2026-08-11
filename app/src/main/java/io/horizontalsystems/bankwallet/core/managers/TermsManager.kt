@@ -3,33 +3,56 @@ package io.horizontalsystems.bankwallet.core.managers
 import io.horizontalsystems.bankwallet.core.ILocalStorage
 import io.horizontalsystems.bankwallet.core.ITermsManager
 import io.horizontalsystems.bankwallet.modules.settings.terms.TermsModule
-import io.reactivex.subjects.PublishSubject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 
 class TermsManager(private val localStorage: ILocalStorage) : ITermsManager {
 
-    override val termsAcceptedSignal = PublishSubject.create<Boolean>()
+    private val _termsAcceptedFlow = MutableSharedFlow<Boolean>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val termsAcceptedSharedFlow = _termsAcceptedFlow.asSharedFlow()
+    override val terms = TermsModule.TermType.entries
 
-    override val terms: List<Term>
-        get() = TermsModule.TermType.values().map { term(it.key) }
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    override val termsAccepted: Boolean
-        get() = terms.all { it.checked }
+    override val allTermsAccepted: Boolean
+        get() = localStorage.termsAccepted
 
-    override fun update(term: Term) {
-        val oldTermsAccepted = termsAccepted
-        val currentTerms = terms
-        currentTerms.firstOrNull { it.id == term.id }?.checked = term.checked
-        localStorage.checkedTerms = currentTerms
-        val newTermsAccepted = termsAccepted
+    override val checkedTermIds: List<String>
+        get() = localStorage.checkedTerms
 
-        if (oldTermsAccepted != newTermsAccepted) {
-            termsAcceptedSignal.onNext(newTermsAccepted)
+    override fun acceptTerms() {
+        localStorage.termsAccepted = true
+        localStorage.checkedTerms = terms.map { it.key }
+        scope.launch {
+            _termsAcceptedFlow.emit(true)
         }
     }
 
-    private fun term(id: String): Term {
-        return Term(id, localStorage.checkedTerms.firstOrNull { it.id == id }?.checked ?: false)
+    init {
+        scope.launch {
+            _termsAcceptedFlow.emit(localStorage.termsAccepted)
+        }
     }
-}
 
-data class Term(val id: String, var checked: Boolean)
+    fun migrateToTermsV2() {
+        if(localStorage.termsAccepted) {
+            localStorage.termsAccepted = false
+
+            val initialChecked = listOf(
+                TermsModule.TermType.Backup.key,
+                TermsModule.TermType.DisablingPin.key,
+            )
+
+            scope.launch {
+                _termsAcceptedFlow.emit(false)
+            }
+            localStorage.checkedTerms = initialChecked
+        }
+    }
+
+}

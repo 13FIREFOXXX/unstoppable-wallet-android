@@ -1,53 +1,65 @@
 package io.horizontalsystems.bankwallet.core.adapters
 
-import io.horizontalsystems.bankwallet.core.*
-import io.horizontalsystems.bankwallet.entities.*
+import io.horizontalsystems.bankwallet.core.AdapterState
+import io.horizontalsystems.bankwallet.core.BackgroundManager
+import io.horizontalsystems.bankwallet.core.BackgroundManagerState
+import io.horizontalsystems.bankwallet.core.BalanceData
+import io.horizontalsystems.bankwallet.core.IAdapter
+import io.horizontalsystems.bankwallet.core.IBalanceAdapter
+import io.horizontalsystems.bankwallet.core.IReceiveAdapter
+import io.horizontalsystems.bankwallet.core.ISendBitcoinAdapter
+import io.horizontalsystems.bankwallet.core.ITransactionsAdapter
+import io.horizontalsystems.bankwallet.core.UnsupportedFilterException
+import io.horizontalsystems.bankwallet.entities.LastBlockInfo
+import io.horizontalsystems.bankwallet.entities.TransactionDataSortMode
+import io.horizontalsystems.bankwallet.entities.Wallet
 import io.horizontalsystems.bankwallet.entities.transactionrecords.TransactionRecord
 import io.horizontalsystems.bankwallet.entities.transactionrecords.bitcoin.BitcoinIncomingTransactionRecord
 import io.horizontalsystems.bankwallet.entities.transactionrecords.bitcoin.BitcoinOutgoingTransactionRecord
+import io.horizontalsystems.bankwallet.entities.transactionrecords.bitcoin.BitcoinTransactionRecord
 import io.horizontalsystems.bankwallet.modules.transactions.FilterTransactionType
 import io.horizontalsystems.bankwallet.modules.transactions.TransactionLockInfo
 import io.horizontalsystems.bitcoincore.AbstractKit
 import io.horizontalsystems.bitcoincore.BitcoinCore
-import io.horizontalsystems.bitcoincore.core.Bip
 import io.horizontalsystems.bitcoincore.core.IPluginData
-import io.horizontalsystems.bitcoincore.models.*
-import io.horizontalsystems.core.BackgroundManager
+import io.horizontalsystems.bitcoincore.extensions.toReversedHex
+import io.horizontalsystems.bitcoincore.models.Address
+import io.horizontalsystems.bitcoincore.models.TransactionDataSortType
+import io.horizontalsystems.bitcoincore.models.TransactionFilterType
+import io.horizontalsystems.bitcoincore.models.TransactionInfo
+import io.horizontalsystems.bitcoincore.models.TransactionStatus
+import io.horizontalsystems.bitcoincore.models.TransactionType
+import io.horizontalsystems.bitcoincore.rbf.ReplacementTransaction
+import io.horizontalsystems.bitcoincore.rbf.ReplacementTransactionInfo
+import io.horizontalsystems.bitcoincore.storage.FullTransaction
+import io.horizontalsystems.bitcoincore.storage.UnspentOutput
+import io.horizontalsystems.bitcoincore.storage.UnspentOutputInfo
+import io.horizontalsystems.bitcoincore.storage.UtxoFilters
 import io.horizontalsystems.hodler.HodlerOutputData
 import io.horizontalsystems.hodler.HodlerPlugin
-import io.horizontalsystems.marketkit.models.PlatformCoin
+import io.horizontalsystems.marketkit.models.Token
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Flowable
 import io.reactivex.Observable
 import io.reactivex.Single
 import io.reactivex.subjects.PublishSubject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
-import java.math.RoundingMode
-import java.util.*
+import java.util.Date
 
 abstract class BitcoinBaseAdapter(
     open val kit: AbstractKit,
-    open val syncMode: SyncMode? = null,
-    backgroundManager: BackgroundManager,
+    open val syncMode: BitcoinCore.SyncMode,
+    private val backgroundManager: BackgroundManager,
     val wallet: Wallet,
-    protected val testMode: Boolean
-) : IAdapter, ITransactionsAdapter, IBalanceAdapter, IReceiveAdapter, BackgroundManager.Listener {
+    protected val decimal: Int = 8
+) : IAdapter, ITransactionsAdapter, IBalanceAdapter, IReceiveAdapter, ISendBitcoinAdapter {
 
-    init {
-        backgroundManager.registerListener(this)
-    }
-
-    abstract val satoshisInBitcoin: BigDecimal
-
-    override fun willEnterForeground() {
-        super.willEnterForeground()
-        kit.onEnterForeground()
-    }
-
-    override fun didEnterBackground() {
-        super.didEnterBackground()
-        kit.onEnterBackground()
-    }
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private var transactionConfirmationsThreshold = 3
 
     //
     // Adapter implementation
@@ -73,6 +85,8 @@ abstract class BitcoinBaseAdapter(
     override val receiveAddress: String
         get() = kit.receiveAddress()
 
+    override val isMainNet: Boolean = true
+
     protected val balanceUpdatedSubject: PublishSubject<Unit> = PublishSubject.create()
     protected val lastBlockUpdatedSubject: PublishSubject<Unit> = PublishSubject.create()
     protected val adapterStateUpdatedSubject: PublishSubject<Unit> = PublishSubject.create()
@@ -90,7 +104,19 @@ abstract class BitcoinBaseAdapter(
     override val balanceStateUpdatedFlowable: Flowable<Unit>
         get() = adapterStateUpdatedSubject.toFlowable(BackpressureStrategy.BUFFER)
 
-    override fun getTransactionRecordsFlowable(coin: PlatformCoin?, transactionType: FilterTransactionType): Flowable<List<TransactionRecord>> {
+    final override val unspentOutputs: List<UnspentOutputInfo>
+        get() = kit.getUnspentOutputs(UtxoFilters())
+
+    override fun getTransactionRecordsFlowable(
+        token: Token?,
+        transactionType: FilterTransactionType,
+        address: String?,
+    ): Flowable<List<TransactionRecord>> = when (address) {
+        null -> getTransactionRecordsFlowable(transactionType)
+        else -> Flowable.empty()
+    }
+
+    private fun getTransactionRecordsFlowable(transactionType: FilterTransactionType): Flowable<List<TransactionRecord>> {
         val observable: Observable<List<TransactionRecord>> = when (transactionType) {
             FilterTransactionType.All -> {
                 transactionRecordsSubject
@@ -129,20 +155,25 @@ abstract class BitcoinBaseAdapter(
     override val debugInfo: String = ""
 
     override val balanceData: BalanceData
-        get() = BalanceData(balance, balanceLocked)
+        get() = BalanceData(balance, balanceTimeLocked, balanceNotRelayed)
 
     private val balance: BigDecimal
         get() = satoshiToBTC(kit.balance.spendable)
 
-    private val balanceLocked: BigDecimal
-        get() = satoshiToBTC(kit.balance.unspendable)
+    private val balanceTimeLocked: BigDecimal
+        get() = satoshiToBTC(kit.balance.unspendableTimeLocked)
+
+    private val balanceNotRelayed: BigDecimal
+        get() = satoshiToBTC(kit.balance.unspendableNotRelayed)
 
     override fun start() {
         kit.start()
+        subscribeToEvents()
     }
 
     override fun stop() {
         kit.stop()
+        scope.cancel()
     }
 
     override fun refresh() {
@@ -151,7 +182,17 @@ abstract class BitcoinBaseAdapter(
 
     override fun getTransactionsAsync(
         from: TransactionRecord?,
-        coin: PlatformCoin?,
+        token: Token?,
+        limit: Int,
+        transactionType: FilterTransactionType,
+        address: String?,
+    ) = when (address) {
+        null -> getTransactionsAsync(from, limit, transactionType)
+        else -> Single.just(listOf())
+    }
+
+    private fun getTransactionsAsync(
+        from: TransactionRecord?,
         limit: Int,
         transactionType: FilterTransactionType
     ): Single<List<TransactionRecord>> {
@@ -171,8 +212,45 @@ abstract class BitcoinBaseAdapter(
         }
     }
 
+    private fun subscribeToEvents() {
+        scope.launch {
+            backgroundManager.stateFlow.collect { state ->
+                when (state) {
+                    BackgroundManagerState.EnterForeground -> {
+                        kit.onEnterForeground()
+                    }
+                    BackgroundManagerState.EnterBackground -> {
+                        kit.onEnterBackground()
+                    }
+                }
+            }
+        }
+    }
+
     override fun getRawTransaction(transactionHash: String): String? {
         return kit.getRawTransaction(transactionHash)
+    }
+
+    fun speedUpTransactionInfo(transactionHash: String): ReplacementTransactionInfo? {
+        return kit.speedUpTransactionInfo(transactionHash)
+    }
+
+    fun cancelTransactionInfo(transactionHash: String): ReplacementTransactionInfo? {
+        return kit.cancelTransactionInfo(transactionHash)
+    }
+
+    fun speedUpTransaction(transactionHash: String, minFee: Long): Pair<ReplacementTransaction, BitcoinTransactionRecord> {
+        val replacement = kit.speedUpTransaction(transactionHash, minFee)
+        return Pair(replacement, transactionRecord(replacement.info))
+    }
+
+    fun cancelTransaction(transactionHash: String, minFee: Long): Pair<ReplacementTransaction, BitcoinTransactionRecord> {
+        val replacement = kit.cancelTransaction(transactionHash, minFee)
+        return Pair(replacement, transactionRecord(replacement.info))
+    }
+
+    fun send(replacementTransaction: ReplacementTransaction): FullTransaction {
+        return kit.send(replacementTransaction)
     }
 
     protected fun setState(kitState: BitcoinCore.KitState) {
@@ -188,69 +266,124 @@ abstract class BitcoinBaseAdapter(
             }
             is BitcoinCore.KitState.Syncing -> {
                 val progress = (kitState.progress * 100).toInt()
-                val lastBlockDate = kit.lastBlockInfo?.timestamp?.let { Date(it * 1000) }
+                val lastBlockDate = if (syncMode is BitcoinCore.SyncMode.Blockchair) null else kit.lastBlockInfo?.timestamp?.let { Date(it * 1000) }
 
-                AdapterState.Syncing(progress, lastBlockDate)
+                AdapterState.Syncing(progress, lastBlockDate, kitState.blocksRemaining?.toLong())
             }
         }
     }
 
-    fun send(amount: BigDecimal, address: String, feeRate: Long, pluginData: Map<Byte, IPluginData>?, transactionSorting: TransactionDataSortingType?, logger: AppLogger): Single<Unit> {
+    override fun send(
+        amount: BigDecimal,
+        address: String,
+        memo: String?,
+        feeRate: Int,
+        unspentOutputs: List<UnspentOutputInfo>?,
+        pluginData: Map<Byte, IPluginData>?,
+        transactionSorting: TransactionDataSortMode?,
+        rbfEnabled: Boolean,
+        changeToFirstInput: Boolean,
+        utxoFilters: UtxoFilters
+    ): BitcoinTransactionRecord? {
         val sortingType = getTransactionSortingType(transactionSorting)
-        return Single.create { emitter ->
-            try {
-                logger.info("call btc-kit.send")
-                kit.send(address, (amount * satoshisInBitcoin).toLong(), true, feeRate.toInt(), sortingType, pluginData
-                        ?: mapOf())
-                emitter.onSuccess(Unit)
-            } catch (ex: Exception) {
-                emitter.onError(ex)
+
+        val fullTransaction = kit.send(
+            address = address,
+            memo = memo,
+            value = amount.movePointRight(decimal).toLong(),
+            senderPay = true,
+            feeRate = feeRate,
+            sortType = sortingType,
+            unspentOutputs = unspentOutputs,
+            pluginData = pluginData ?: mapOf(),
+            rbfEnabled = rbfEnabled,
+            changeToFirstInput = changeToFirstInput,
+            filters = utxoFilters,
+        )
+
+        val transaction = kit.getTransaction(fullTransaction.header.hash.toReversedHex())
+
+//        val list = kit.transactions(limit = 1).blockingGet()
+//        val transaction = list.first()
+
+        return transaction?.let { transactionRecord(it) }
+    }
+
+    override fun availableBalance(
+        feeRate: Int,
+        address: String?,
+        memo: String?,
+        unspentOutputs: List<UnspentOutputInfo>?,
+        pluginData: Map<Byte, IPluginData>?,
+        changeToFirstInput: Boolean,
+        utxoFilters: UtxoFilters
+    ): BigDecimal {
+        return try {
+            val maximumSpendableValue = kit.maximumSpendableValue(
+                address = address,
+                memo = memo,
+                feeRate = feeRate,
+                unspentOutputInfos = unspentOutputs,
+                pluginData = pluginData ?: mapOf(),
+                changeToFirstInput = changeToFirstInput,
+                filters = utxoFilters,
+            )
+            satoshiToBTC(maximumSpendableValue)
+        } catch (e: Exception) {
+            BigDecimal.ZERO
+        }
+    }
+
+    override fun minimumSendAmount(address: String?): BigDecimal? {
+        return try {
+            satoshiToBTC(kit.minimumSpendableValue(address).toLong())
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    override fun bitcoinFeeInfo(
+        amount: BigDecimal,
+        feeRate: Int,
+        address: String?,
+        memo: String?,
+        unspentOutputs: List<UnspentOutputInfo>?,
+        pluginData: Map<Byte, IPluginData>?,
+        changeToFirstInput: Boolean,
+        filters: UtxoFilters
+    ): BitcoinFeeInfo? {
+        return try {
+            val satoshiAmount = amount.movePointRight(decimal).toLong()
+            kit.sendInfo(
+                value = satoshiAmount,
+                address = address,
+                memo = memo,
+                senderPay = true,
+                feeRate = feeRate,
+                unspentOutputs = unspentOutputs,
+                pluginData = pluginData ?: mapOf(),
+                changeToFirstInput = changeToFirstInput,
+                filters = filters
+            ).let {
+                BitcoinFeeInfo(
+                    unspentOutputs = it.unspentOutputs,
+                    fee = satoshiToBTC(it.fee),
+                    changeValue = it.changeValue?.let { satoshiToBTC(it) },
+                    changeAddress = it.changeAddress
+                )
             }
-        }
-    }
-
-    fun availableBalance(feeRate: Long, address: String?, pluginData: Map<Byte, IPluginData>?): BigDecimal {
-        return try {
-            val maximumSpendableValue = kit.maximumSpendableValue(address, feeRate.toInt(), pluginData
-                    ?: mapOf())
-            satoshiToBTC(maximumSpendableValue, RoundingMode.CEILING)
         } catch (e: Exception) {
-            BigDecimal.ZERO
+            null
         }
     }
 
-    fun minimumSendAmount(address: String?): BigDecimal {
-        return satoshiToBTC(kit.minimumSpendableValue(address).toLong(), RoundingMode.CEILING)
-    }
-
-    fun maximumSendAmount(pluginData: Map<Byte, IPluginData>): BigDecimal? {
-        return kit.maximumSpendLimit(pluginData)?.let { maximumSpendLimit ->
-            satoshiToBTC(maximumSpendLimit, RoundingMode.CEILING)
-        }
-    }
-
-    fun fee(amount: BigDecimal, feeRate: Long, address: String?, pluginData: Map<Byte, IPluginData>?): BigDecimal {
-        return try {
-            val satoshiAmount = (amount * satoshisInBitcoin).toLong()
-            val fee = kit.fee(satoshiAmount, address, senderPay = true, feeRate = feeRate.toInt(), pluginData = pluginData
-                    ?: mapOf())
-            satoshiToBTC(fee, RoundingMode.CEILING)
-        } catch (e: Exception) {
-            BigDecimal.ZERO
-        }
-    }
-
-    fun validate(address: String, pluginData: Map<Byte, IPluginData>?) {
+    override fun validate(address: String, pluginData: Map<Byte, IPluginData>?) {
         kit.validateAddress(address, pluginData ?: mapOf())
     }
 
-    fun transactionRecord(transaction: TransactionInfo): TransactionRecord {
+    fun transactionRecord(transaction: TransactionInfo): BitcoinTransactionRecord {
         val from = transaction.inputs.find { input ->
-            input.address != null
-        }?.address
-
-        val to = transaction.outputs.find { output ->
-            output.value > 0 && output.address != null && !output.mine
+            input.address?.isNotBlank() == true
         }?.address
 
         var transactionLockInfo: TransactionLockInfo? = null
@@ -259,68 +392,81 @@ abstract class BitcoinBaseAdapter(
             val hodlerOutputData = lockedOutput.pluginData as? HodlerOutputData
             hodlerOutputData?.approxUnlockTime?.let { approxUnlockTime ->
                 val lockedValueBTC = satoshiToBTC(lockedOutput.value)
-                transactionLockInfo = TransactionLockInfo(Date(approxUnlockTime * 1000), hodlerOutputData.addressString, lockedValueBTC)
+                transactionLockInfo = TransactionLockInfo(
+                    Date(approxUnlockTime * 1000),
+                    hodlerOutputData.addressString,
+                    lockedValueBTC,
+                    hodlerOutputData.lockTimeInterval
+                )
             }
         }
+        val memo = transaction.outputs.firstOrNull { it.memo != null }?.memo
 
         return when (transaction.type) {
             TransactionType.Incoming -> {
                 BitcoinIncomingTransactionRecord(
                         source = wallet.transactionSource,
-                        coin = wallet.platformCoin,
+                        token = wallet.token,
                         uid = transaction.uid,
                         transactionHash = transaction.transactionHash,
                         transactionIndex = transaction.transactionIndex,
                         blockHeight = transaction.blockHeight,
-                        confirmationsThreshold = confirmationsThreshold,
+                        confirmationsThreshold = transactionConfirmationsThreshold,
                         timestamp = transaction.timestamp,
-                        fee = satoshiToBTC(transaction.fee),
+                        fee = transaction.fee?.let { satoshiToBTC(it) },
                         failed = transaction.status == TransactionStatus.INVALID,
                         lockInfo = transactionLockInfo,
                         conflictingHash = transaction.conflictingTxHash,
                         showRawTransaction = transaction.status == TransactionStatus.NEW || transaction.status == TransactionStatus.INVALID,
                         amount = satoshiToBTC(transaction.amount),
-                        from = from
+                        from = from,
+                        memo = memo
                 )
             }
             TransactionType.Outgoing -> {
+                val to = transaction.outputs.find { output -> output.value > 0 && output.address != null && !output.mine }?.address
                 BitcoinOutgoingTransactionRecord(
-                        source = wallet.transactionSource,
-                        coin = wallet.platformCoin,
-                        uid = transaction.uid,
-                        transactionHash = transaction.transactionHash,
-                        transactionIndex = transaction.transactionIndex,
-                        blockHeight = transaction.blockHeight,
-                        confirmationsThreshold = confirmationsThreshold,
-                        timestamp = transaction.timestamp,
-                        fee = satoshiToBTC(transaction.fee),
-                        failed = transaction.status == TransactionStatus.INVALID,
-                        lockInfo = transactionLockInfo,
-                        conflictingHash = transaction.conflictingTxHash,
-                        showRawTransaction = transaction.status == TransactionStatus.NEW || transaction.status == TransactionStatus.INVALID,
-                        amount = satoshiToBTC(transaction.amount),
-                        to = to,
-                        sentToSelf = false
+                    source = wallet.transactionSource,
+                    token = wallet.token,
+                    uid = transaction.uid,
+                    transactionHash = transaction.transactionHash,
+                    transactionIndex = transaction.transactionIndex,
+                    blockHeight = transaction.blockHeight,
+                    confirmationsThreshold = transactionConfirmationsThreshold,
+                    timestamp = transaction.timestamp,
+                    fee = transaction.fee?.let { satoshiToBTC(it) },
+                    failed = transaction.status == TransactionStatus.INVALID,
+                    lockInfo = transactionLockInfo,
+                    conflictingHash = transaction.conflictingTxHash,
+                    showRawTransaction = transaction.status == TransactionStatus.NEW || transaction.status == TransactionStatus.INVALID,
+                    amount = satoshiToBTC(transaction.amount).negate(),
+                    to = to,
+                    sentToSelf = false,
+                    memo = memo,
+                    replaceable = transaction.rbfEnabled && transaction.blockHeight == null && transaction.conflictingTxHash == null
                 )
             }
             TransactionType.SentToSelf -> {
+                val to = transaction.outputs.firstOrNull { !it.changeOutput }?.address ?: transaction.outputs.firstOrNull()?.address
                 BitcoinOutgoingTransactionRecord(
-                        source = wallet.transactionSource,
-                        coin = wallet.platformCoin,
-                        uid = transaction.uid,
-                        transactionHash = transaction.transactionHash,
-                        transactionIndex = transaction.transactionIndex,
-                        blockHeight = transaction.blockHeight,
-                        confirmationsThreshold = confirmationsThreshold,
-                        timestamp = transaction.timestamp,
-                        fee = satoshiToBTC(transaction.fee),
-                        failed = transaction.status == TransactionStatus.INVALID,
-                        lockInfo = transactionLockInfo,
-                        conflictingHash = transaction.conflictingTxHash,
-                        showRawTransaction = transaction.status == TransactionStatus.NEW || transaction.status == TransactionStatus.INVALID,
-                        amount = satoshiToBTC(transaction.amount),
-                        to = to,
-                        sentToSelf = true
+                    source = wallet.transactionSource,
+                    token = wallet.token,
+                    uid = transaction.uid,
+                    transactionHash = transaction.transactionHash,
+                    transactionIndex = transaction.transactionIndex,
+                    blockHeight = transaction.blockHeight,
+                    confirmationsThreshold = transactionConfirmationsThreshold,
+                    timestamp = transaction.timestamp,
+                    fee = transaction.fee?.let { satoshiToBTC(it) },
+                    failed = transaction.status == TransactionStatus.INVALID,
+                    lockInfo = transactionLockInfo,
+                    conflictingHash = transaction.conflictingTxHash,
+                    showRawTransaction = transaction.status == TransactionStatus.NEW || transaction.status == TransactionStatus.INVALID,
+                    amount = satoshiToBTC(transaction.amount).negate(),
+                    to = to,
+                    sentToSelf = true,
+                    memo = memo,
+                    replaceable = transaction.rbfEnabled && transaction.blockHeight == null && transaction.conflictingTxHash == null
                 )
             }
         }
@@ -330,37 +476,23 @@ abstract class BitcoinBaseAdapter(
     val statusInfo: Map<String, Any>
         get() = kit.statusInfo()
 
-    private fun satoshiToBTC(value: Long, roundingMode: RoundingMode = RoundingMode.HALF_EVEN): BigDecimal {
-        return BigDecimal(value).divide(satoshisInBitcoin, decimal, roundingMode)
-    }
-
-    private fun satoshiToBTC(value: Long?): BigDecimal? {
-        return satoshiToBTC(value ?: return null)
+    override fun satoshiToBTC(value: Long): BigDecimal {
+        return BigDecimal(value).movePointLeft(decimal)
     }
 
     companion object {
-        const val confirmationsThreshold = 3
-        const val decimal = 8
-
-        fun getTransactionSortingType(sortType: TransactionDataSortingType?): TransactionDataSortType = when (sortType) {
-            TransactionDataSortingType.Bip69 -> TransactionDataSortType.Bip69
-            else -> TransactionDataSortType.Shuffle
-        }
-
-        fun getBip(derivation: AccountType.Derivation): Bip = when (derivation) {
-            AccountType.Derivation.bip44 -> Bip.BIP44
-            AccountType.Derivation.bip49 -> Bip.BIP49
-            AccountType.Derivation.bip84 -> Bip.BIP84
-        }
-
-        fun getSyncMode(mode: SyncMode?): BitcoinCore.SyncMode {
-            return when (mode) {
-                SyncMode.Slow -> BitcoinCore.SyncMode.Full()
-                SyncMode.New -> BitcoinCore.SyncMode.NewWallet()
-                SyncMode.Fast -> BitcoinCore.SyncMode.Api()
-                null -> throw AdapterErrorWrongParameters("SyncMode is null")
-            }
+        fun getTransactionSortingType(sortType: TransactionDataSortMode?): TransactionDataSortType = when (sortType) {
+            TransactionDataSortMode.Bip69 -> TransactionDataSortType.Bip69
+            TransactionDataSortMode.Shuffle -> TransactionDataSortType.Shuffle
+            null -> TransactionDataSortType.None
         }
     }
 
 }
+
+data class BitcoinFeeInfo(
+    val unspentOutputs: List<UnspentOutput>,
+    val fee: BigDecimal,
+    val changeValue: BigDecimal?,
+    val changeAddress: Address?
+)

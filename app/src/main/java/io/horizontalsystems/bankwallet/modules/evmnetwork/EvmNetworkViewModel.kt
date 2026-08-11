@@ -1,116 +1,81 @@
 package io.horizontalsystems.bankwallet.modules.evmnetwork
 
-import androidx.lifecycle.MutableLiveData
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.managers.urls
-import io.horizontalsystems.bankwallet.core.providers.Translator
-import io.horizontalsystems.bankwallet.core.subscribeIO
-import io.horizontalsystems.core.SingleLiveEvent
-import io.reactivex.disposables.CompositeDisposable
+import androidx.lifecycle.viewModelScope
+import io.horizontalsystems.bankwallet.core.managers.EvmSyncSourceManager
+import io.horizontalsystems.bankwallet.core.managers.uris
+import io.horizontalsystems.bankwallet.entities.EvmSyncSource
+import io.horizontalsystems.marketkit.models.Blockchain
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 
-class EvmNetworkViewModel(private val service: EvmNetworkService) : ViewModel() {
+class EvmNetworkViewModel(
+    val blockchain: Blockchain,
+    private val evmSyncSourceManager: EvmSyncSourceManager
+) : ViewModel() {
 
-    private val disposables = CompositeDisposable()
+    private var currentSyncSource = evmSyncSourceManager.getSyncSource(blockchain.type)
 
-    val sectionViewItemsLiveData = MutableLiveData<List<SectionViewItem>>()
-    val finishLiveEvent = SingleLiveEvent<Unit>()
-    val confirmLiveEvent = SingleLiveEvent<Unit>()
+    var viewState by mutableStateOf(ViewState(emptyList(), emptyList()))
+        private set
 
-    private var tmpViewItem: ViewItem? = null
+    val title: String = blockchain.name
 
     init {
-        service.itemsObservable
-            .subscribeIO {
-                sync(it)
-            }
-            .let {
-                disposables.add(it)
-            }
+        evmSyncSourceManager.syncSourcesUpdatedFlow
+            .onEach { syncState() }
+            .launchIn(viewModelScope)
+
+        syncState()
     }
 
-    private fun sync(items: List<EvmNetworkService.Item>) {
-        val (mainNetItems, testNetItems) = items.partition { it.isMainNet }
-
-        val sectionViewItems: List<SectionViewItem> = listOfNotNull(
-            sectionViewItem("MainNet", mainNetItems),
-            sectionViewItem("TestNet", testNetItems)
-        )
-
-        sectionViewItemsLiveData.postValue(sectionViewItems)
-    }
-
-    private fun sectionViewItem(title: String, items: List<EvmNetworkService.Item>): SectionViewItem? {
-        val viewItems = items.map { viewItem(it) }.sortedBy { it.name }
-        val selectedItem = items.firstOrNull { it.selected }
-
-        val description = selectedItem?.let {
-            val urls = selectedItem.network.rpcSource.urls
-            val formattedUrls = if (urls.size > 1) urls.joinToString(separator = "") { "  •  $it \n" } else null
-            formattedUrls?.let { "${Translator.getString(R.string.NetworkSettings_SwithesAutomatically_Description)}\n\n$formattedUrls" }
-        }
-
-        if (viewItems.isEmpty()) return null
-
-        return SectionViewItem(title, viewItems, description)
-    }
-
-    private fun viewItem(item: EvmNetworkService.Item): ViewItem {
-        val url = if (item.network.rpcSource.urls.size == 1)
-            item.network.rpcSource.urls.first().toString()
-        else
-            Translator.getString(R.string.NetworkSettings_SwithesAutomatically)
-
-        return ViewItem(
-            item.network.id,
-            item.network.name,
-            url,
-            item.selected
+    private fun syncState() {
+        viewState = ViewState(
+            defaultItems = viewItems(evmSyncSourceManager.defaultSyncSources(blockchain.type)),
+            customItems = viewItems(evmSyncSourceManager.customSyncSources(blockchain.type))
         )
     }
 
-    val title: String
-        get() = when (service.blockchain) {
-            EvmNetworkModule.Blockchain.Ethereum -> "Ethereum"
-            EvmNetworkModule.Blockchain.BinanceSmartChain -> "Binance Smart Chain"
-        }
+    private fun viewItems(evmSyncSources: List<EvmSyncSource>): List<ViewItem> {
+        currentSyncSource = evmSyncSourceManager.getSyncSource(blockchain.type)
+        return evmSyncSources.map { evmSyncSource ->
+            val currentSyncSourceId = currentSyncSource.id
 
-    fun onSelectViewItem(viewItem: ViewItem) {
-        if (service.isConfirmationRequired(viewItem.id)) {
-            tmpViewItem = viewItem
-            confirmLiveEvent.postValue(Unit)
-        } else {
-            setNetwork(viewItem)
-        }
-    }
-
-    fun confirmSelection() {
-        tmpViewItem?.let {
-            setNetwork(it)
-            tmpViewItem = null
+            ViewItem(
+                syncSource = evmSyncSource,
+                id = evmSyncSource.id,
+                name = evmSyncSource.name,
+                url = evmSyncSource.rpcSource.uris.first().toString(),
+                selected = evmSyncSource.id == currentSyncSourceId
+            )
         }
     }
 
-    private fun setNetwork(viewItem: ViewItem) {
-        service.setCurrentNetwork(viewItem.id)
-        finishLiveEvent.postValue(Unit)
+    fun onSelectSyncSource(syncSource: EvmSyncSource) {
+        if (currentSyncSource == syncSource) return
+
+        evmSyncSourceManager.save(syncSource, blockchain.type)
+
+        syncState()
     }
 
-    override fun onCleared() {
-        service.clear()
-        disposables.clear()
+    fun onRemoveCustomRpc(syncSource: EvmSyncSource) {
+        evmSyncSourceManager.delete(syncSource, blockchain.type)
     }
-
-    data class SectionViewItem(
-        val title: String,
-        val viewItems: List<ViewItem>,
-        val description: String?
-    )
 
     data class ViewItem(
+        val syncSource: EvmSyncSource,
         val id: String,
         val name: String,
         val url: String,
         val selected: Boolean,
+    )
+
+    data class ViewState(
+        val defaultItems: List<ViewItem>,
+        val customItems: List<ViewItem>,
     )
 }

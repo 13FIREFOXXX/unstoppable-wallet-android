@@ -1,105 +1,230 @@
 package io.horizontalsystems.bankwallet.modules.coin.majorholders
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import android.os.Parcelable
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.core.os.bundleOf
-import androidx.core.view.isVisible
-import androidx.fragment.app.viewModels
-import androidx.recyclerview.widget.ConcatAdapter
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import io.horizontalsystems.bankwallet.R
-import io.horizontalsystems.bankwallet.core.BaseFragment
-import io.horizontalsystems.bankwallet.databinding.FragmentRecyclerviewBinding
+import io.horizontalsystems.bankwallet.core.BaseComposeFragment
+import io.horizontalsystems.bankwallet.core.shorten
 import io.horizontalsystems.bankwallet.entities.ViewState
 import io.horizontalsystems.bankwallet.modules.coin.MajorHolderItem
+import io.horizontalsystems.bankwallet.modules.coin.overview.ui.Loading
 import io.horizontalsystems.bankwallet.ui.compose.ComposeAppTheme
+import io.horizontalsystems.bankwallet.ui.compose.TranslatableString
+import io.horizontalsystems.bankwallet.ui.compose.components.ButtonSecondaryDefault
+import io.horizontalsystems.bankwallet.ui.compose.components.CellUniversalLawrenceSection
+import io.horizontalsystems.bankwallet.ui.compose.components.HSpacer
 import io.horizontalsystems.bankwallet.ui.compose.components.ListErrorView
+import io.horizontalsystems.bankwallet.ui.compose.components.MenuItem
+import io.horizontalsystems.bankwallet.ui.compose.components.RowUniversal
+import io.horizontalsystems.bankwallet.ui.compose.components.SectionItemBorderedRowUniversalClear
+import io.horizontalsystems.bankwallet.ui.compose.components.SnackbarError
+import io.horizontalsystems.bankwallet.ui.compose.components.StackedBarChart
+import io.horizontalsystems.bankwallet.ui.compose.components.VSpacer
+import io.horizontalsystems.bankwallet.ui.compose.components.body_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.captionSB_grey
+import io.horizontalsystems.bankwallet.ui.compose.components.headline1_bran
+import io.horizontalsystems.bankwallet.ui.compose.components.headline2_leah
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead1_grey
+import io.horizontalsystems.bankwallet.ui.compose.components.subhead2_grey
 import io.horizontalsystems.bankwallet.ui.helpers.LinkHelper
 import io.horizontalsystems.bankwallet.ui.helpers.TextHelper
-import io.horizontalsystems.core.findNavController
+import io.horizontalsystems.bankwallet.uiv3.components.HSScaffold
 import io.horizontalsystems.core.helpers.HudHelper
+import io.horizontalsystems.marketkit.models.Blockchain
+import kotlinx.parcelize.Parcelize
 
-class CoinMajorHoldersFragment : BaseFragment(), CoinMajorHoldersAdapter.Listener {
+class CoinMajorHoldersFragment : BaseComposeFragment() {
 
-    private val viewModel by viewModels<CoinMajorHoldersViewModel> {
-        CoinMajorHoldersModule.Factory(requireArguments().getString(COIN_UID_KEY)!!)
+    @Composable
+    override fun GetContent(navController: NavController) {
+        withInput<Input>(navController) { input ->
+            CoinMajorHoldersScreen(
+                input.coinUid,
+                input.blockchain,
+                navController,
+            )
+        }
     }
 
-    private var _binding: FragmentRecyclerviewBinding? = null
-    private val binding get() = _binding!!
+    @Parcelize
+    data class Input(val coinUid: String, val blockchain: Blockchain) : Parcelable
+}
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentRecyclerviewBinding.inflate(inflater, container, false)
-        return binding.root
-    }
+@Composable
+private fun CoinMajorHoldersScreen(
+    coinUid: String,
+    blockchain: Blockchain,
+    navController: NavController,
+    viewModel: CoinMajorHoldersViewModel = viewModel(
+        factory = CoinMajorHoldersModule.Factory(coinUid, blockchain)
+    )
+) {
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        binding.toolbar.title = getString(R.string.CoinPage_MajorHolders)
-        binding.toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
-        }
-
-        binding.pullToRefresh.setProgressBackgroundColorSchemeResource(R.color.claude)
-        binding.pullToRefresh.setColorSchemeResources(R.color.oz)
-
-        binding.pullToRefresh.setOnRefreshListener {
-            viewModel.refresh()
-        }
-
-        viewModel.isRefreshingLiveData.observe(viewLifecycleOwner) { loading ->
-            binding.pullToRefresh.isRefreshing = loading
-        }
-
-        binding.errorViewCompose.setViewCompositionStrategy(
-            ViewCompositionStrategy.DisposeOnLifecycleDestroyed(viewLifecycleOwner)
+    HSScaffold(
+        title = blockchain.name,
+        menuItems = listOf(
+            MenuItem(
+                title = TranslatableString.ResString(R.string.Button_Close),
+                icon = R.drawable.ic_close,
+                onClick = { navController.popBackStack() }
+            )
         )
+    ) {
+        Column {
+            Crossfade(viewModel.uiState.viewState) { viewState ->
+                when (viewState) {
+                    ViewState.Loading -> {
+                        Loading()
+                    }
 
-        binding.errorViewCompose.setContent {
-            ComposeAppTheme {
-                ListErrorView(stringResource(R.string.SyncError), viewModel::onErrorClick)
+                    is ViewState.Error -> {
+                        ListErrorView(stringResource(R.string.SyncError), viewModel::onErrorClick)
+                        viewModel.uiState.error?.let {
+                            SnackbarError(it.getString())
+                            viewModel.errorShown()
+                        }
+                    }
+
+                    ViewState.Success -> {
+                        CoinMajorHoldersContent(viewModel)
+                    }
+                }
             }
         }
+    }
+}
 
-        viewModel.viewStateLiveData.observe(viewLifecycleOwner) { viewState ->
-            binding.pullToRefresh.isVisible = viewState == ViewState.Success
-            binding.errorViewCompose.isVisible = viewState is ViewState.Error
+@Composable
+private fun CoinMajorHoldersContent(
+    viewModel: CoinMajorHoldersViewModel,
+) {
+    val uiState = viewModel.uiState
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = 30.dp)
+    ) {
+
+        item {
+            HoldersGeneralInfo(uiState.top10Share, uiState.totalHoldersCount)
         }
 
-        viewModel.coinMajorHolders.observe(viewLifecycleOwner) { holders ->
-            val adapterChart = CoinMajorHoldersPieAdapter(holders.filterIsInstance(MajorHolderItem.Item::class.java))
-            val adapterItems = CoinMajorHoldersAdapter(holders, this)
-            binding.recyclerView.adapter = ConcatAdapter(adapterChart, adapterItems)
+        item {
+            StackedBarChart(
+                slices = uiState.chartData,
+                modifier = Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 24.dp)
+            )
+        }
+
+        items(uiState.topHolders) {
+            TopWalletCell(it)
+        }
+
+        item {
+            uiState.seeAllUrl?.let {
+                val context = LocalContext.current
+                SeeAllButton { LinkHelper.openLinkInAppBrowser(context, it) }
+            }
         }
     }
+}
 
-    override fun onAddressClick(address: String) {
-        TextHelper.copyText(address)
-        HudHelper.showSuccessMessage(requireView(), R.string.Hud_Text_Copied)
+@Composable
+private fun HoldersGeneralInfo(top10Share: String, totalHoldersCount: String) {
+    VSpacer(12.dp)
+    subhead2_grey(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        text = stringResource(R.string.CoinPage_MajorHolders_HoldersNumber, totalHoldersCount)
+    )
+    VSpacer(12.dp)
+    Row(
+        modifier = Modifier.padding(horizontal = 16.dp),
+    ) {
+        headline1_bran(
+            text = top10Share,
+            modifier = Modifier.alignByBaseline()
+        )
+        HSpacer(8.dp)
+        subhead1_grey(
+            text = stringResource(R.string.CoinPage_MajorHolders_InTopWallets),
+            modifier = Modifier.alignByBaseline()
+        )
     }
+}
 
-    override fun onDetailsClick(address: String) {
-        context?.let { ctx ->
-            LinkHelper.openLinkInAppBrowser(ctx, "https://etherscan.io/address/$address")
+@Composable
+private fun SeeAllButton(onClick: () -> Unit) {
+    VSpacer(32.dp)
+    CellUniversalLawrenceSection(
+        listOf {
+            RowUniversal(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                onClick = onClick
+            ) {
+                body_leah(
+                    text = stringResource(R.string.Market_SeeAll),
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = ComposeAppTheme.colors.grey
+                )
+            }
         }
-    }
+    )
+    VSpacer(32.dp)
+}
 
-    companion object {
-        private const val COIN_UID_KEY = "coin_uid_key"
+@Composable
+private fun TopWalletCell(item: MajorHolderItem) {
+    val localView = LocalView.current
 
-        fun prepareParams(coinUid: String) = bundleOf(COIN_UID_KEY to coinUid)
+    SectionItemBorderedRowUniversalClear(borderTop = true) {
+        captionSB_grey(
+            text = item.index.toString(),
+            modifier = Modifier.width(24.dp),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            headline2_leah(text = item.sharePercent)
+            VSpacer(1.dp)
+            subhead2_grey(text = item.balance)
+        }
+
+        ButtonSecondaryDefault(
+            modifier = Modifier
+                .padding(start = 8.dp, end = 8.dp)
+                .height(28.dp),
+            title = item.address.shorten(),
+            onClick = {
+                TextHelper.copyText(item.address)
+                HudHelper.showSuccessMessage(localView, R.string.Hud_Text_Copied)
+            }
+        )
     }
 }
